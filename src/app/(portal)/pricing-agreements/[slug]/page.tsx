@@ -1,0 +1,207 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { PageHero } from "@/components/page-hero";
+import { requireViewer } from "@/lib/auth";
+import { canEditDocument } from "@/lib/permissions";
+import { createClient } from "@/lib/supabase/server";
+import { formatBytes, formatDate } from "@/lib/files";
+import type { AgreementDocument, DocArea, Supplier, Viewer } from "@/lib/types";
+import { AddDocumentForm, DocumentControls } from "./document-controls";
+
+export const metadata: Metadata = { title: "Supplier" };
+
+export default async function SupplierPage({ params }: PageProps<"/pricing-agreements/[slug]">) {
+  const viewer = await requireViewer();
+  const { slug } = await params;
+  const supabase = await createClient();
+
+  // RLS: supplier users can only load their own supplier.
+  const { data: supplier } = await supabase
+    .from("suppliers")
+    .select("id, name, slug, contact_name, contact_email, logo_file")
+    .eq("slug", slug)
+    .maybeSingle<Supplier>();
+  if (!supplier) notFound();
+
+  const isSupplier = viewer.role === "supplier_user";
+  if (!isSupplier && !viewer.canSeeAgreements) {
+    return (
+      <>
+        <PageHero eyebrow="Pricing Agreements" title={supplier.name} />
+        <div className="card text-sm">Your company admin hasn&apos;t turned on pricing agreement access for your account.</div>
+      </>
+    );
+  }
+
+  const { data } = await supabase
+    .from("documents")
+    .select(
+      "id, supplier_id, area, title, description, current_version_id, created_at, updated_at, deleted_at, document_versions(id, document_id, version_no, file_name, mime_type, size_bytes, note, status, uploaded_by, created_at)",
+    )
+    .eq("supplier_id", supplier.id)
+    .order("title");
+  const docs = (data ?? []) as AgreementDocument[];
+
+  let uploaderNames = new Map<string, string>();
+  if (viewer.role === "group_admin") {
+    const ids = [...new Set(docs.flatMap((d) => d.document_versions.map((v) => v.uploaded_by)))];
+    if (ids.length) {
+      const { data: people } = await supabase.from("profiles").select("id, full_name, email").in("id", ids);
+      uploaderNames = new Map((people ?? []).map((p) => [p.id, p.full_name || p.email]));
+    }
+  }
+
+  const live = docs.filter((d) => !d.deleted_at);
+  const removed = docs.filter((d) => d.deleted_at);
+
+  return (
+    <>
+      <PageHero eyebrow={isSupplier ? "Your supplier page" : "Pricing Agreements"} title={supplier.name}>
+        {isSupplier ? (
+          <>Post and update your price sheets, agreements and product information here. Ragco members can view and download them. Every change is kept and the Ragco office is notified.</>
+        ) : (
+          <>Ragco&apos;s agreements with {supplier.name}, and the documents {supplier.name} posts for members.</>
+        )}
+      </PageHero>
+
+      {!isSupplier && (
+        <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+          <Link href="/pricing-agreements">← All suppliers</Link>
+          {supplier.contact_name || supplier.contact_email ? (
+            <span className="text-muted">
+              Supplier contact: {supplier.contact_name ?? ""}{" "}
+              {supplier.contact_email ? <a href={`mailto:${supplier.contact_email}`}>{supplier.contact_email}</a> : null}
+            </span>
+          ) : null}
+        </div>
+      )}
+
+      <DocumentSection
+        title="Ragco pricing agreements"
+        intro={isSupplier ? "Posted by the Ragco office. View only." : "Posted by the Ragco office. View and download only."}
+        area="pricing_agreements"
+        docs={live.filter((d) => d.area === "pricing_agreements")}
+        supplier={supplier}
+        viewer={viewer}
+        uploaderNames={uploaderNames}
+      />
+      <DocumentSection
+        title={isSupplier ? "Your documents" : `From ${supplier.name}`}
+        intro={isSupplier ? "Price sheets, agreement documents and product information you post for Ragco members." : "Price sheets and product information posted by the supplier."}
+        area="supplier_page"
+        docs={live.filter((d) => d.area === "supplier_page")}
+        supplier={supplier}
+        viewer={viewer}
+        uploaderNames={uploaderNames}
+      />
+
+      {viewer.role === "group_admin" && removed.length > 0 && (
+        <details className="card">
+          <summary className="cursor-pointer font-display text-lg font-extrabold">Removed documents ({removed.length})</summary>
+          <p className="mt-1 text-sm text-muted">Only Ragco admins see these. Every version is kept.</p>
+          <ul className="mt-4 divide-y divide-line">
+            {removed.map((d) => (
+              <li key={d.id} className="py-3">
+                <DocumentRow doc={d} canEdit={false} uploaderNames={uploaderNames} />
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </>
+  );
+}
+
+function DocumentSection({
+  title,
+  intro,
+  area,
+  docs,
+  supplier,
+  viewer,
+  uploaderNames,
+}: {
+  title: string;
+  intro: string;
+  area: DocArea;
+  docs: AgreementDocument[];
+  supplier: Supplier;
+  viewer: Viewer;
+  uploaderNames: Map<string, string>;
+}) {
+  const canEdit = canEditDocument(viewer, supplier.id, area);
+  // Readers only see documents with a finished upload.
+  const visible = canEdit ? docs : docs.filter((d) => d.current_version_id);
+
+  return (
+    <section className="card p-0">
+      <div className="flex flex-wrap items-start justify-between gap-3 px-6 pb-4 pt-5">
+        <div>
+          <h2 className="font-display text-xl font-extrabold">{title}</h2>
+          <p className="mt-1 text-sm text-muted">{intro}</p>
+        </div>
+        {canEdit ? (
+          <AddDocumentForm supplierId={supplier.id} area={area} label={area === "pricing_agreements" ? "Add agreement" : "Add document"} />
+        ) : null}
+      </div>
+      {visible.length === 0 ? (
+        <p className="border-t border-line px-6 py-5 text-sm text-muted">Nothing posted yet.</p>
+      ) : (
+        <ul className="divide-y divide-line border-t border-line">
+          {visible.map((d) => (
+            <li key={d.id} className="px-6 py-4">
+              <DocumentRow doc={d} canEdit={canEdit} uploaderNames={uploaderNames} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function DocumentRow({ doc, canEdit, uploaderNames }: { doc: AgreementDocument; canEdit: boolean; uploaderNames: Map<string, string> }) {
+  const versions = [...doc.document_versions].filter((v) => v.status === "ready").sort((a, b) => b.version_no - a.version_no);
+  const current = versions.find((v) => v.id === doc.current_version_id) ?? versions[0];
+
+  return (
+    <div>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="font-semibold">{doc.title}</div>
+          {doc.description ? <p className="mt-0.5 text-sm text-muted">{doc.description}</p> : null}
+          {current ? (
+            <p className="mt-1 text-xs text-muted">
+              {current.file_name} · {formatBytes(current.size_bytes)} · version {current.version_no} · {formatDate(current.created_at)}
+            </p>
+          ) : (
+            <p className="mt-1 text-xs font-semibold text-amber-800">Upload not finished. Upload a version or remove this entry.</p>
+          )}
+        </div>
+        {current ? (
+          <a className="btn-secondary btn-sm" href={`/api/files/document/${current.id}`}>
+            Download
+          </a>
+        ) : null}
+      </div>
+
+      {versions.length > 1 && (
+        <details className="mt-2 text-sm">
+          <summary className="cursor-pointer font-semibold text-ragco-blue">Version history ({versions.length})</summary>
+          <ol className="mt-2 space-y-1.5 border-l-2 border-line pl-4">
+            {versions.map((v) => (
+              <li key={v.id} className="text-xs text-muted">
+                <a href={`/api/files/document/${v.id}`} className="font-semibold">Version {v.version_no}</a> · {v.file_name} ·{" "}
+                {formatDate(v.created_at)}
+                {uploaderNames.get(v.uploaded_by) ? <> · {uploaderNames.get(v.uploaded_by)}</> : null}
+                {v.note ? <> · “{v.note}”</> : null}
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
+
+      {canEdit ? <DocumentControls doc={{ id: doc.id, title: doc.title, description: doc.description }} /> : null}
+    </div>
+  );
+}

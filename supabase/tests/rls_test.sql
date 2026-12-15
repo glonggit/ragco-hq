@@ -1,0 +1,371 @@
+-- Permission tests for Ragco HQ. Run with scripts/test-db.sh after the stub,
+-- migrations and seed. Each check records a pass/fail row; the script exits
+-- non-zero if any fail.
+\set ON_ERROR_STOP on
+
+-- ---------------------------------------------------------------------------
+-- Harness
+-- ---------------------------------------------------------------------------
+create schema t;
+create table t.results (n serial, ok boolean, name text, detail text);
+create table t.ids (key text primary key, id uuid);
+grant usage on schema t to authenticated, anon;
+grant select on t.ids to authenticated, anon;
+
+create function t.record(p_ok boolean, p_name text, p_detail text) returns void
+language sql security definer as $$ insert into t.results(ok, name, detail) values ($1, $2, $3) $$;
+create function t.ok(cond boolean, name text) returns void language plpgsql as $$
+begin perform t.record(coalesce(cond, false), name, case when cond then null else 'condition false' end); end $$;
+create function t.throws(q text, name text) returns void language plpgsql as $$
+begin
+  begin execute q; perform t.record(false, name, 'did not raise');
+  exception when others then perform t.record(true, name, sqlerrm); end;
+end $$;
+create function t.lives(q text, name text) returns void language plpgsql as $$
+begin
+  begin execute q; perform t.record(true, name, null);
+  exception when others then perform t.record(false, name, sqlerrm); end;
+end $$;
+create function t.id(k text) returns uuid language sql stable security definer as $$ select id from t.ids where key = k $$;
+grant execute on all functions in schema t to authenticated, anon;
+
+-- Act as a user: call as postgres, then `set role authenticated`.
+create function t.login(p_email text) returns void language plpgsql as $$
+begin perform set_config('request.jwt.claim.sub', (select id::text from auth.users where email = p_email), false); end $$;
+
+insert into t.ids select 'acadiana', id from public.companies where name = 'Acadiana Rubber & Gasket';
+insert into t.ids select 'bluewater', id from public.companies where name = 'Bluewater Rubber & Gasket';
+insert into t.ids select 'dixon', id from public.suppliers where slug = 'dixon';
+insert into t.ids select 'proco', id from public.suppliers where slug = 'proco';
+
+-- ---------------------------------------------------------------------------
+-- Seed sanity
+-- ---------------------------------------------------------------------------
+select t.ok((select count(*) from public.companies) = 55, 'seed: 55 member companies (Columbus + Tupelo merged)');
+select t.ok((select count(*) from public.locations) = 68, 'seed: 68 locations');
+select t.ok((select count(*) from public.suppliers) = 47, 'seed: 47 suppliers');
+select t.ok((select count(*) from public.asset_categories) = 7, 'seed: 7 asset categories');
+select t.ok((select count(*) from public.locations l join public.companies c on c.id = l.company_id
+             where c.name = 'Columbus Rubber & Gasket') = 2, 'seed: Columbus company has Columbus and Tupelo locations');
+
+-- ---------------------------------------------------------------------------
+-- Accounts come only from the admin list or an invitation
+-- ---------------------------------------------------------------------------
+insert into auth.users(email) values ('geoff@ragco.com'), ('suzette@ragco.com'), ('stranger@example.com');
+select t.ok((select role from public.profiles where email = 'geoff@ragco.com') = 'group_admin', 'admin list: geoff becomes group admin');
+select t.ok((select role from public.profiles where email = 'suzette@ragco.com') = 'group_admin', 'admin list: suzette becomes group admin');
+select t.ok(not exists (select 1 from public.profiles where email = 'stranger@example.com'), 'no invitation: no profile');
+
+-- Group admin invites
+select t.login('geoff@ragco.com'); set role authenticated;
+select t.lives($$insert into public.invitations(email, role, company_id) values ('ca@acadiana.test', 'company_admin', t.id('acadiana'))$$, 'group admin invites a company admin');
+select t.lives($$insert into public.invitations(email, role, company_id) values ('ca@bluewater.test', 'company_admin', t.id('bluewater'))$$, 'group admin invites another company admin');
+select t.lives($$insert into public.invitations(email, role, company_id) values ('mu2@bluewater.test', 'member_user', t.id('bluewater'))$$, 'group admin invites a member user');
+select t.lives($$insert into public.invitations(email, role, supplier_id) values ('rep@dixon.test', 'supplier_user', t.id('dixon'))$$, 'group admin invites a Dixon supplier user');
+select t.lives($$insert into public.invitations(email, role, supplier_id) values ('rep@proco.test', 'supplier_user', t.id('proco'))$$, 'group admin invites a Proco supplier user');
+select t.throws($$insert into public.invitations(email, role, company_id, supplier_id) values ('bad@x.test', 'supplier_user', t.id('acadiana'), t.id('dixon'))$$, 'invitation must match its role');
+reset role;
+insert into auth.users(email) values ('ca@acadiana.test'), ('ca@bluewater.test'), ('mu2@bluewater.test'), ('rep@dixon.test'), ('rep@proco.test');
+
+-- Company admin invites
+select t.login('ca@acadiana.test'); set role authenticated;
+select t.lives($$insert into public.invitations(email, role, company_id) values ('mu@acadiana.test', 'member_user', t.id('acadiana'))$$, 'company admin invites own employee');
+select t.throws($$insert into public.invitations(email, role, company_id) values ('x@acadiana.test', 'company_admin', t.id('acadiana'))$$, 'company admin cannot create company admins');
+select t.throws($$insert into public.invitations(email, role, company_id) values ('x@bluewater.test', 'member_user', t.id('bluewater'))$$, 'company admin cannot invite into another company');
+select t.throws($$insert into public.invitations(email, role) values ('x@ragco.test', 'group_admin')$$, 'company admin cannot invite group admins');
+select t.ok((select count(*) from public.invitations) = 2, 'company admin sees only own company invitations');
+reset role;
+insert into auth.users(email) values ('mu@acadiana.test');
+select t.ok((select role from public.profiles where email = 'mu@acadiana.test') = 'member_user', 'invited employee becomes member user of Acadiana');
+select t.ok((select company_id from public.profiles where email = 'mu@acadiana.test') = t.id('acadiana'), 'employee tied to Acadiana');
+select t.ok((select accepted_at is not null from public.invitations where email = 'mu@acadiana.test'), 'invitation marked accepted');
+
+select t.login('rep@dixon.test'); set role authenticated;
+select t.throws($$insert into public.invitations(email, role, supplier_id) values ('x@dixon.test', 'supplier_user', t.id('dixon'))$$, 'supplier user cannot invite');
+reset role;
+select t.login('mu@acadiana.test'); set role authenticated;
+select t.throws($$insert into public.invitations(email, role, company_id) values ('x@acadiana.test', 'member_user', t.id('acadiana'))$$, 'member user cannot invite');
+reset role;
+
+-- ---------------------------------------------------------------------------
+-- Directory visibility
+-- ---------------------------------------------------------------------------
+select t.login('mu@acadiana.test'); set role authenticated;
+select t.ok((select count(*) from public.companies) = 55, 'member sees member directory');
+select t.ok((select count(*) from public.suppliers) = 47, 'member sees all suppliers');
+select t.ok((select count(*) from public.profiles) = 1, 'member user sees only own profile');
+select t.ok((select count(*) from public.audit_log) = 0, 'member cannot read audit log');
+reset role;
+
+select t.login('rep@dixon.test'); set role authenticated;
+select t.ok((select count(*) from public.companies) = 0, 'supplier sees no member companies');
+select t.ok((select count(*) from public.locations) = 0, 'supplier sees no member locations');
+select t.ok((select count(*) from public.suppliers) = 1 and (select slug from public.suppliers) = 'dixon', 'supplier sees only own supplier');
+select t.ok((select count(*) from public.profiles) = 1, 'supplier sees only own profile');
+select t.ok((select count(*) from public.asset_categories) = 0, 'supplier has no access to Assets');
+reset role;
+
+select t.login('ca@acadiana.test'); set role authenticated;
+select t.ok((select count(*) from public.profiles) = 2, 'company admin sees own company people only');
+reset role;
+
+select t.login('geoff@ragco.com'); set role authenticated;
+select t.ok((select count(*) from public.profiles) = 8, 'group admin sees everyone');
+reset role;
+
+set role anon;
+select t.ok((select count(*) from public.companies) = 0, 'signed-out visitor sees nothing');
+select t.ok((select count(*) from public.suppliers) = 0, 'signed-out visitor sees no suppliers');
+reset role;
+
+-- ---------------------------------------------------------------------------
+-- No self-promotion
+-- ---------------------------------------------------------------------------
+select t.login('mu@acadiana.test'); set role authenticated;
+update public.profiles set role = 'group_admin', company_id = null where email = 'mu@acadiana.test';
+update public.profiles set can_view_rebates = true where email = 'mu@acadiana.test';
+select t.throws($$select public.set_member_access(auth.uid(), true, null)$$, 'member cannot grant self rebate access');
+select t.throws($$select public.write_audit('x', 'y', 'z', '{}')$$, 'member cannot write audit entries directly');
+select t.throws($$select public.alert_admins('x', null, null, 'fake')$$, 'member cannot create admin alerts directly');
+select t.throws($$insert into public.audit_log(action, entity) values ('x', 'y')$$, 'member cannot insert into audit log');
+select t.lives($$select public.update_my_name('Pat Member')$$, 'member sets own name');
+select t.lives($$select public.mark_signed_in()$$, 'sign-in recorded');
+reset role;
+select t.ok((select role from public.profiles where email = 'mu@acadiana.test') = 'member_user', 'role unchanged after self-update attempt');
+select t.ok((select not can_view_rebates from public.profiles where email = 'mu@acadiana.test'), 'rebate access unchanged after self-update attempt');
+select t.ok((select full_name from public.profiles where email = 'mu@acadiana.test') = 'Pat Member', 'name updated');
+select t.ok((select last_seen_at is not null from public.profiles where email = 'mu@acadiana.test'), 'last seen set');
+
+-- ---------------------------------------------------------------------------
+-- Company admin controls
+-- ---------------------------------------------------------------------------
+select t.login('ca@acadiana.test'); set role authenticated;
+select t.lives($$select public.set_member_access((select id from public.profiles where email = 'mu@acadiana.test'), true, null)$$, 'company admin allows employee to see rebates');
+select t.throws($$select public.set_member_access((select id from auth.users where email = 'mu2@bluewater.test'), true, null)$$, 'company admin cannot change another company''s user');
+select t.throws($$select public.set_company_agreement_visibility(t.id('bluewater'), false)$$, 'company admin cannot change another company''s setting');
+reset role;
+select t.ok((select can_view_rebates from public.profiles where email = 'mu@acadiana.test'), 'rebate access granted');
+
+select t.login('mu@acadiana.test'); set role authenticated;
+select t.ok(public.can_see_rebates(), 'employee can now see rebates');
+reset role;
+select t.login('mu2@bluewater.test'); set role authenticated;
+select t.ok(not public.can_see_rebates(), 'other employee cannot see rebates by default');
+select t.ok(public.can_see_agreements(), 'member users see agreements by default');
+reset role;
+select t.login('rep@dixon.test'); set role authenticated;
+select t.ok(not public.can_see_rebates(), 'supplier never sees rebates');
+reset role;
+
+-- ---------------------------------------------------------------------------
+-- Pricing Agreements area: group admins only can change it
+-- ---------------------------------------------------------------------------
+select t.login('geoff@ragco.com'); set role authenticated;
+select t.lives($$insert into public.documents(supplier_id, area, title) values (t.id('dixon'), 'pricing_agreements', 'Dixon 2027 program agreement')$$, 'group admin adds a pricing agreement');
+reset role;
+insert into t.ids select 'dixon_pa', id from public.documents where title = 'Dixon 2027 program agreement';
+
+select t.login('geoff@ragco.com'); set role authenticated;
+select t.lives($$insert into public.document_versions(document_id, file_name, size_bytes) values (t.id('dixon_pa'), 'Dixon agreement 2027.pdf', 1000)$$, 'group admin adds version 1');
+reset role;
+insert into t.ids select 'dixon_pa_v1', id from public.document_versions where document_id = t.id('dixon_pa');
+insert into storage.objects(bucket_id, name) select 'agreements', storage_path from public.document_versions where id = t.id('dixon_pa_v1');
+select t.ok((select storage_path from public.document_versions where id = t.id('dixon_pa_v1'))
+            = t.id('dixon')::text || '/' || t.id('dixon_pa')::text || '/v1-Dixon_agreement_2027.pdf', 'storage path assigned by the database');
+select t.login('geoff@ragco.com'); set role authenticated;
+select t.lives($$select public.publish_document_version(t.id('dixon_pa_v1'))$$, 'group admin publishes version 1');
+reset role;
+select t.ok((select current_version_id from public.documents where id = t.id('dixon_pa')) = t.id('dixon_pa_v1'), 'current version set on publish');
+select t.ok((select count(*) from public.admin_alerts) = 0, 'no alert for admin changes');
+
+select t.login('rep@dixon.test'); set role authenticated;
+select t.throws($$insert into public.documents(supplier_id, area, title) values (t.id('dixon'), 'pricing_agreements', 'sneaky')$$, 'supplier cannot add to the Pricing Agreements area');
+update public.documents set title = 'changed by supplier' where id = t.id('dixon_pa');
+select t.throws($$insert into public.document_versions(document_id, file_name) values (t.id('dixon_pa'), 'x.pdf')$$, 'supplier cannot upload into the Pricing Agreements area');
+select t.ok((select count(*) from public.documents where area = 'pricing_agreements') = 1, 'supplier can read own Ragco agreement');
+reset role;
+select t.ok((select title from public.documents where id = t.id('dixon_pa')) = 'Dixon 2027 program agreement', 'supplier edit of Ragco agreement had no effect');
+
+select t.login('ca@acadiana.test'); set role authenticated;
+select t.throws($$insert into public.documents(supplier_id, area, title) values (t.id('dixon'), 'pricing_agreements', 'member doc')$$, 'company admin cannot add agreements');
+select t.throws($$insert into public.documents(supplier_id, area, title) values (t.id('dixon'), 'supplier_page', 'member doc')$$, 'company admin cannot add supplier page documents');
+select t.ok((select count(*) from public.documents) = 1, 'company admin sees agreements');
+select t.ok((select count(*) from public.document_versions) = 1, 'company admin sees the published version');
+reset role;
+
+select t.login('rep@proco.test'); set role authenticated;
+select t.ok((select count(*) from public.documents) = 0, 'another supplier cannot see Dixon documents');
+select t.ok((select count(*) from public.document_versions) = 0, 'another supplier cannot see Dixon versions');
+reset role;
+
+-- ---------------------------------------------------------------------------
+-- Supplier page: supplier edits freely, history kept, admins alerted
+-- ---------------------------------------------------------------------------
+select t.login('rep@dixon.test'); set role authenticated;
+select t.lives($$select public.update_my_name('Gaylon Black')$$, 'supplier sets name');
+select t.lives($$insert into public.documents(supplier_id, area, title) values (t.id('dixon'), 'supplier_page', 'Dixon 2027 price sheet')$$, 'supplier adds a document to own page');
+select t.throws($$insert into public.documents(supplier_id, area, title) values (t.id('proco'), 'supplier_page', 'not mine')$$, 'supplier cannot add to another supplier''s page');
+reset role;
+insert into t.ids select 'dixon_ps', id from public.documents where title = 'Dixon 2027 price sheet';
+
+select t.login('rep@dixon.test'); set role authenticated;
+select t.lives($$insert into public.document_versions(document_id, file_name, size_bytes, storage_path, version_no) values (t.id('dixon_ps'), '../../evil name?.xlsx', 2000, 'proco/overwrite.pdf', 99)$$, 'supplier uploads version 1');
+reset role;
+insert into t.ids select 'dixon_ps_v1', id from public.document_versions where document_id = t.id('dixon_ps');
+select t.ok((select version_no from public.document_versions where id = t.id('dixon_ps_v1')) = 1, 'client-supplied version number ignored');
+select t.ok((select storage_path like t.id('dixon')::text || '/' || t.id('dixon_ps')::text || '/v1-%' and storage_path not like '%..%/%..%'
+             from public.document_versions where id = t.id('dixon_ps_v1')), 'client-supplied storage path ignored and file name cleaned');
+
+select t.login('mu2@bluewater.test'); set role authenticated;
+select t.ok((select count(*) from public.document_versions where document_id = t.id('dixon_ps')) = 0, 'members cannot see an unpublished upload');
+reset role;
+
+select t.login('rep@dixon.test'); set role authenticated;
+select t.throws($$select public.publish_document_version(t.id('dixon_ps_v1'))$$, 'cannot publish before the file is uploaded');
+reset role;
+insert into storage.objects(bucket_id, name) select 'agreements', storage_path from public.document_versions where id = t.id('dixon_ps_v1');
+select t.login('rep@proco.test'); set role authenticated;
+select t.throws($$select public.publish_document_version(t.id('dixon_ps_v1'))$$, 'another supplier cannot publish it');
+reset role;
+select t.login('rep@dixon.test'); set role authenticated;
+select t.lives($$select public.publish_document_version(t.id('dixon_ps_v1'))$$, 'supplier publishes version 1');
+select t.lives($$insert into public.document_versions(document_id, file_name, size_bytes) values (t.id('dixon_ps'), 'price sheet v2.xlsx', 2100)$$, 'supplier uploads version 2');
+reset role;
+insert into t.ids select 'dixon_ps_v2', id from public.document_versions where document_id = t.id('dixon_ps') and version_no = 2;
+insert into storage.objects(bucket_id, name) select 'agreements', storage_path from public.document_versions where id = t.id('dixon_ps_v2');
+select t.login('rep@dixon.test'); set role authenticated;
+select t.lives($$select public.publish_document_version(t.id('dixon_ps_v2'))$$, 'supplier publishes version 2');
+update public.document_versions set file_name = 'rewritten.xlsx', storage_path = 'x' where id = t.id('dixon_ps_v1');
+delete from public.document_versions where id = t.id('dixon_ps_v1');
+select t.throws($$update public.documents set current_version_id = t.id('dixon_ps_v1') where id = t.id('dixon_ps')$$, 'current version cannot be set directly');
+select t.throws($$update public.documents set area = 'pricing_agreements' where id = t.id('dixon_ps')$$, 'supplier cannot move a document into Pricing Agreements');
+select t.lives($$update public.documents set title = 'Dixon 2027 price sheet (rev)' where id = t.id('dixon_ps')$$, 'supplier edits own document details');
+reset role;
+select t.ok((select count(*) from public.document_versions where document_id = t.id('dixon_ps')) = 2, 'every prior version kept (delete attempt had no effect)');
+select t.ok((select file_name from public.document_versions where id = t.id('dixon_ps_v1')) <> 'rewritten.xlsx', 'versions cannot be rewritten');
+select t.ok((select current_version_id from public.documents where id = t.id('dixon_ps')) = t.id('dixon_ps_v2'), 'latest version is current');
+select t.ok((select count(*) from public.admin_alerts where supplier_id = t.id('dixon')) = 3, 'admins alerted: added, new version, edited');
+select t.ok((select message from public.admin_alerts order by id limit 1) = 'Gaylon Black (Dixon) added "Dixon 2027 price sheet"', 'alert names who and what');
+select t.ok((select count(*) from public.audit_log where entity = 'document_versions') >= 4, 'version changes audited');
+select t.ok((select actor_role from public.audit_log where entity = 'documents' and action = 'update' order by id desc limit 1) = 'supplier_user', 'audit records the actor role');
+
+select t.login('mu2@bluewater.test'); set role authenticated;
+select t.ok((select count(*) from public.document_versions where document_id = t.id('dixon_ps')) = 2, 'members see published supplier versions');
+select t.ok((select count(*) from public.admin_alerts) = 0, 'members cannot see admin alerts');
+reset role;
+select t.login('geoff@ragco.com'); set role authenticated;
+select t.ok((select count(*) from public.admin_alerts) = 3, 'group admin sees alerts');
+reset role;
+
+-- Company admin turns agreements off for their users
+select t.login('ca@bluewater.test'); set role authenticated;
+select t.lives($$select public.set_company_agreement_visibility(t.id('bluewater'), false)$$, 'company admin hides agreements from their users');
+select t.ok((select count(*) from public.documents) = 2, 'company admin still sees agreements');
+reset role;
+select t.login('mu2@bluewater.test'); set role authenticated;
+select t.ok((select count(*) from public.documents) = 0, 'their users no longer see agreements');
+select t.ok((select count(*) from public.document_versions) = 0, 'their users no longer see versions');
+reset role;
+select t.login('mu@acadiana.test'); set role authenticated;
+select t.ok((select count(*) from public.documents) = 2, 'other companies unaffected');
+reset role;
+
+-- Supplier removes a document
+select t.login('rep@dixon.test'); set role authenticated;
+select t.throws($$select public.remove_document(t.id('dixon_pa'))$$, 'supplier cannot remove a Ragco agreement');
+reset role;
+select t.login('rep@proco.test'); set role authenticated;
+select t.throws($$select public.remove_document(t.id('dixon_ps'))$$, 'another supplier cannot remove it');
+reset role;
+select t.login('rep@dixon.test'); set role authenticated;
+select t.lives($$select public.remove_document(t.id('dixon_ps'))$$, 'supplier removes own document');
+select t.ok((select count(*) from public.documents where area = 'supplier_page') = 0, 'removed document hidden from supplier');
+reset role;
+select t.ok((select deleted_by from public.documents where id = t.id('dixon_ps')) = (select id from auth.users where email = 'rep@dixon.test'), 'removal records who');
+select t.ok((select count(*) from public.admin_alerts where kind = 'document_deleted') = 1, 'admins alerted on removal');
+select t.login('geoff@ragco.com'); set role authenticated;
+select t.ok((select count(*) from public.documents where id = t.id('dixon_ps')) = 1, 'group admin still sees removed document');
+select t.ok((select count(*) from public.document_versions where document_id = t.id('dixon_ps')) = 2, 'history survives removal');
+reset role;
+
+-- ---------------------------------------------------------------------------
+-- Assets
+-- ---------------------------------------------------------------------------
+insert into t.ids select 'catalogs', id from public.asset_categories where slug = 'catalogs';
+select t.login('mu@acadiana.test'); set role authenticated;
+select t.lives($$insert into public.assets(category_id, title, file_name, size_bytes, storage_path, company_id, status) values (t.id('catalogs'), 'Acadiana line card', 'line card.pdf', 500, 'x/../../agreements/hack', t.id('bluewater'), 'ready')$$, 'member uploads an asset');
+reset role;
+insert into t.ids select 'asset1', id from public.assets where title = 'Acadiana line card';
+select t.ok((select company_id from public.assets where id = t.id('asset1')) = t.id('acadiana'), 'asset company set from uploader');
+select t.ok((select status from public.assets where id = t.id('asset1')) = 'pending', 'asset starts pending');
+select t.ok((select storage_path not like '%..%' from public.assets where id = t.id('asset1')), 'asset storage path assigned by database');
+
+select t.login('mu2@bluewater.test'); set role authenticated;
+select t.ok((select count(*) from public.assets) = 0, 'pending asset hidden from others');
+reset role;
+insert into storage.objects(bucket_id, name) select 'assets', storage_path from public.assets where id = t.id('asset1');
+select t.login('mu@acadiana.test'); set role authenticated;
+select t.lives($$select public.publish_asset(t.id('asset1'))$$, 'member publishes asset');
+reset role;
+
+select t.login('mu2@bluewater.test'); set role authenticated;
+select t.ok((select count(*) from public.assets) = 1, 'other members see published asset');
+update public.assets set title = 'defaced' where id = t.id('asset1');
+select t.throws($$select public.remove_asset(t.id('asset1'))$$, 'other company cannot remove the asset');
+select t.lives($$insert into public.assets(category_id, title, file_name) values (t.id('catalogs'), 'Bluewater flyer', 'flyer.pdf')$$, 'any member can upload');
+reset role;
+select t.ok((select title from public.assets where id = t.id('asset1')) = 'Acadiana line card', 'other company cannot edit the asset');
+
+select t.login('ca@acadiana.test'); set role authenticated;
+select t.lives($$update public.assets set title = 'Acadiana line card 2027' where id = t.id('asset1')$$, 'uploader''s company admin edits the asset');
+select t.throws($$update public.assets set storage_path = 'x' where id = t.id('asset1')$$, 'file fields cannot be edited');
+reset role;
+select t.ok((select title from public.assets where id = t.id('asset1')) = 'Acadiana line card 2027', 'edit saved');
+
+select t.login('rep@dixon.test'); set role authenticated;
+select t.ok((select count(*) from public.assets) = 0, 'supplier cannot see assets');
+select t.throws($$insert into public.assets(category_id, title, file_name) values (t.id('catalogs'), 'x', 'x.pdf')$$, 'supplier cannot upload assets');
+reset role;
+
+select t.login('mu@acadiana.test'); set role authenticated;
+select t.lives($$select public.remove_asset(t.id('asset1'))$$, 'uploader removes asset');
+select t.ok((select count(*) from public.assets where id = t.id('asset1')) = 0, 'removed asset hidden');
+select t.lives($$insert into public.download_log(item_kind, item_id) values ('asset', t.id('asset1'))$$, 'downloads are logged');
+select t.throws($$insert into public.download_log(user_id, item_kind, item_id) values ((select id from auth.users limit 0), 'asset', t.id('asset1'))$$, 'cannot log downloads as someone else');
+reset role;
+
+-- ---------------------------------------------------------------------------
+-- Removing a user cuts off access
+-- ---------------------------------------------------------------------------
+select t.login('ca@acadiana.test'); set role authenticated;
+select t.throws($$select public.set_member_access(auth.uid(), null, 'disabled')$$, 'company admin cannot remove themselves');
+select t.lives($$select public.set_member_access((select id from public.profiles where email = 'mu@acadiana.test'), null, 'disabled')$$, 'company admin removes an employee');
+reset role;
+select t.login('mu@acadiana.test'); set role authenticated;
+select t.ok((select count(*) from public.companies) = 0, 'removed user sees no directory');
+select t.ok((select count(*) from public.documents) = 0, 'removed user sees no agreements');
+select t.ok((select count(*) from public.assets) = 0, 'removed user sees no assets');
+select t.throws($$insert into public.assets(category_id, title, file_name) values (t.id('catalogs'), 'x', 'x.pdf')$$, 'removed user cannot upload');
+reset role;
+
+-- ---------------------------------------------------------------------------
+-- Policy acceptance
+-- ---------------------------------------------------------------------------
+select t.login('geoff@ragco.com'); set role authenticated;
+select t.lives($$insert into public.site_policies(version, title, body_markdown, published_at) values ('2027-01', 'Ragco HQ use policy', 'Text from counsel', now())$$, 'group admin publishes a policy');
+reset role;
+select t.login('mu2@bluewater.test'); set role authenticated;
+select t.ok(public.current_policy_id() is not null, 'current policy available to users');
+select t.lives($$insert into public.policy_acceptances(user_id, policy_id) values (auth.uid(), public.current_policy_id())$$, 'user accepts the policy');
+select t.throws($$insert into public.policy_acceptances(user_id, policy_id) values ((select id from public.profiles where email <> 'mu2@bluewater.test' limit 1), public.current_policy_id())$$, 'cannot accept for someone else');
+reset role;
+
+-- ---------------------------------------------------------------------------
+-- Report
+-- ---------------------------------------------------------------------------
+\pset pager off
+select n, case when ok then 'PASS' else 'FAIL' end as result, name, detail from t.results order by n;
+select count(*) filter (where ok) as passed, count(*) filter (where not ok) as failed from t.results;
+do $$ begin
+  if exists (select 1 from t.results where not ok) then raise exception 'RLS tests failed'; end if;
+end $$;
