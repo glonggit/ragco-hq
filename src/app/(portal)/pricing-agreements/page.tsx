@@ -124,7 +124,7 @@ export function SupplierGrid({
             <span className="text-sm text-muted">
               {st ? (
                 <>
-                  {st.agreements} agreement{st.agreements === 1 ? "" : "s"} · {st.supplierDocs} from supplier
+                  {st.agreements} item{st.agreements === 1 ? "" : "s"} · {st.supplierDocs} from supplier
                 </>
               ) : (
                 "No documents yet"
