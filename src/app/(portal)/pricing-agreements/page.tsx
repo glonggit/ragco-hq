@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
+import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { PageHero } from "@/components/page-hero";
 import { requireViewer } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { formatDate } from "@/lib/files";
+import { logoFor } from "@/lib/logos";
 
 export const metadata: Metadata = { title: "Pricing Agreements" };
 
@@ -90,7 +92,7 @@ export default async function PricingAgreementsPage({ searchParams }: PageProps<
 
 type Stat = { agreements: number; supplierDocs: number; updated: string | null };
 
-function SupplierGrid({
+export function SupplierGrid({
   label,
   list,
   stats,
@@ -113,6 +115,11 @@ function SupplierGrid({
             href={`/pricing-agreements/${s.slug}`}
             className="card flex flex-col gap-2 border-t-4 border-ragco-blue text-gray-900 no-underline hover:shadow-md"
           >
+            {logoFor(s.slug) ? (
+              <span className="relative block h-16 w-full">
+                <Image src={logoFor(s.slug)!} alt="" fill unoptimized className="object-contain object-left" sizes="250px" />
+              </span>
+            ) : null}
             <span className="font-display text-lg font-extrabold">{s.name}</span>
             <span className="text-sm text-muted">
               {st ? (

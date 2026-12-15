@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageHero } from "@/components/page-hero";
@@ -6,6 +7,7 @@ import { requireViewer } from "@/lib/auth";
 import { canEditDocument } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
 import { formatBytes, formatDate } from "@/lib/files";
+import { logoFor } from "@/lib/logos";
 import type { AgreementDocument, DocArea, Supplier, Viewer } from "@/lib/types";
 import { AddDocumentForm, DocumentControls } from "./document-controls";
 
@@ -60,6 +62,15 @@ export default async function SupplierPage({ params }: PageProps<"/pricing-agree
       <PageHero
         eyebrow={isSupplier ? "Your supplier page" : supplier.kind === "partner" ? "Partner program" : "Pricing Agreements"}
         title={supplier.kind === "general" ? "Ragco program documents" : supplier.name}
+        actions={
+          logoFor(supplier.slug) ? (
+            <span className="relative block h-24 w-56 rounded-xl bg-white p-3">
+              <span className="relative block h-full w-full">
+                <Image src={logoFor(supplier.slug)!} alt={`${supplier.name} logo`} fill unoptimized className="object-contain" sizes="224px" />
+              </span>
+            </span>
+          ) : undefined
+        }
       >
         {supplier.kind === "general" ? (
           <>The agreement reference guide and other documents that apply across Ragco&apos;s supplier programs.</>
