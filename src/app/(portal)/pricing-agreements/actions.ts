@@ -1,0 +1,122 @@
+"use server";
+import { z } from "zod";
+import { refresh } from "next/cache";
+import { getViewer } from "@/lib/auth";
+import { createClient } from "@/lib/supabase/server";
+import { signedUploadFor } from "@/lib/storage";
+import { AGREEMENTS_BUCKET, MAX_UPLOAD_BYTES } from "@/lib/files";
+import type { PrepareResult } from "@/components/file-upload-form";
+import type { ActionResult } from "@/lib/types";
+
+const fileFields = {
+  file_name: z.string().trim().min(1).max(200),
+  file_size: z.coerce.number().int().positive().max(MAX_UPLOAD_BYTES),
+  file_type: z.string().max(200).optional(),
+  note: z.string().trim().max(500).optional(),
+};
+
+const newDocument = z.object({
+  supplier_id: z.string().uuid(),
+  area: z.enum(["pricing_agreements", "supplier_page"]),
+  title: z.string().trim().min(1, "Give the document a title.").max(200),
+  description: z.string().trim().max(2000).optional(),
+  ...fileFields,
+});
+
+const newVersion = z.object({ document_id: z.string().uuid(), ...fileFields });
+
+function friendly(message: string | undefined) {
+  if (!message) return "Something went wrong. Please try again.";
+  if (/row-level security|not allowed|permission/i.test(message)) return "You don't have permission to do that.";
+  return message;
+}
+
+/** Step 1 of an upload: a new document plus its first version. */
+export async function prepareNewDocument(formData: FormData): Promise<PrepareResult> {
+  if (!(await getViewer())) return { ok: false, error: "Please sign in again." };
+  const parsed = newDocument.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
+  const input = parsed.data;
+
+  const supabase = await createClient();
+  const { data: doc, error: docError } = await supabase
+    .from("documents")
+    .insert({ supplier_id: input.supplier_id, area: input.area, title: input.title, description: input.description || null })
+    .select("id")
+    .single();
+  if (docError || !doc) return { ok: false, error: friendly(docError?.message) };
+
+  return createVersion(doc.id, input);
+}
+
+/** Step 1 of an upload: a new version of an existing document. */
+export async function prepareNewVersion(formData: FormData): Promise<PrepareResult> {
+  if (!(await getViewer())) return { ok: false, error: "Please sign in again." };
+  const parsed = newVersion.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
+  return createVersion(parsed.data.document_id, parsed.data);
+}
+
+async function createVersion(
+  documentId: string,
+  input: { file_name: string; file_size: number; file_type?: string; note?: string },
+): Promise<PrepareResult> {
+  const supabase = await createClient();
+  // RLS allows this only for people who can edit the document.
+  const { data: version, error } = await supabase
+    .from("document_versions")
+    .insert({
+      document_id: documentId,
+      file_name: input.file_name,
+      size_bytes: input.file_size,
+      mime_type: input.file_type || null,
+      note: input.note || null,
+    })
+    .select("id, storage_path")
+    .single();
+  if (error || !version) return { ok: false, error: friendly(error?.message) };
+
+  try {
+    const signed = await signedUploadFor(AGREEMENTS_BUCKET, version.storage_path);
+    return { ok: true, bucket: AGREEMENTS_BUCKET, path: signed.path, token: signed.token, publishId: version.id };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Could not prepare the upload." };
+  }
+}
+
+/** Step 2 of an upload: the file is stored, so make this the current version. */
+export async function publishVersion(versionId: string): Promise<ActionResult> {
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("publish_document_version", { p_version_id: versionId });
+  if (error) return { ok: false, error: friendly(error.message) };
+  return { ok: true };
+}
+
+const details = z.object({
+  document_id: z.string().uuid(),
+  title: z.string().trim().min(1, "Give the document a title.").max(200),
+  description: z.string().trim().max(2000).optional(),
+});
+
+export async function updateDocumentDetails(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
+  const parsed = details.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("documents")
+    .update({ title: parsed.data.title, description: parsed.data.description || null })
+    .eq("id", parsed.data.document_id)
+    .select("id");
+  if (error) return { ok: false, error: friendly(error.message) };
+  if (!data?.length) return { ok: false, error: "You don't have permission to do that." };
+  refresh();
+  return { ok: true, message: "Saved." };
+}
+
+export async function removeDocument(formData: FormData): Promise<void> {
+  const id = z.string().uuid().parse(formData.get("document_id"));
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("remove_document", { p_document_id: id });
+  if (error) throw new Error(friendly(error.message));
+  refresh();
+}
