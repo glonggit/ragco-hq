@@ -36,13 +36,16 @@ export default async function SupplierPage({ params }: PageProps<"/pricing-agree
     );
   }
 
-  const { data } = await supabase
+  // documents and document_versions are linked both ways (versions belong to a
+  // document; a document points at its current version), so name the link.
+  const { data, error } = await supabase
     .from("documents")
     .select(
-      "id, supplier_id, area, title, description, current_version_id, created_at, updated_at, deleted_at, possibly_outdated, source_path, document_versions(id, document_id, version_no, file_name, mime_type, size_bytes, note, status, uploaded_by, created_at)",
+      "id, supplier_id, area, title, description, current_version_id, created_at, updated_at, deleted_at, possibly_outdated, source_path, document_versions!document_versions_document_id_fkey(id, document_id, version_no, file_name, mime_type, size_bytes, note, status, uploaded_by, created_at)",
     )
     .eq("supplier_id", supplier.id)
     .order("title");
+  if (error) throw new Error(`Could not load documents: ${error.message}`);
   const docs = (data ?? []) as AgreementDocument[];
 
   let uploaderNames = new Map<string, string>();
