@@ -25,6 +25,7 @@ export type Supplier = {
   contact_name: string | null;
   contact_email: string | null;
   logo_file: string | null;
+  kind: "supplier" | "partner" | "general";
 };
 
 export type Profile = {
@@ -63,6 +64,8 @@ export type AgreementDocument = {
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
+  possibly_outdated: boolean;
+  source_path: string | null;
   document_versions: DocumentVersion[];
 };
 

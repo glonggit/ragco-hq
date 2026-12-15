@@ -120,3 +120,68 @@ export async function removeDocument(formData: FormData): Promise<void> {
   if (error) throw new Error(friendly(error.message));
   refresh();
 }
+
+// ---------------------------------------------------------------------------
+// Onehub import (Admin → Import). Group admins only; RLS enforces it too.
+// ---------------------------------------------------------------------------
+const importFile = z.object({
+  supplier_id: z.string().uuid(),
+  source_path: z.string().trim().min(1).max(500),
+  title: z.string().trim().min(1).max(200),
+  description: z.string().trim().max(2000).optional(),
+  possibly_outdated: z.enum(["true", "false"]),
+  ...fileFields,
+});
+
+export type ImportPrepareResult = PrepareResult | { ok: true; skipped: true };
+
+/**
+ * Step 1 for one imported file. Skips a file already imported from the same
+ * Onehub path; if an earlier attempt stopped before the upload finished, it
+ * retries on that same entry instead of making a second one.
+ */
+export async function prepareImportFile(formData: FormData): Promise<ImportPrepareResult> {
+  const viewer = await getViewer();
+  if (viewer?.role !== "group_admin") return { ok: false, error: "Only Ragco admins can import." };
+  const parsed = importFile.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
+  const input = parsed.data;
+
+  const supabase = await createClient();
+  const { data: existing } = await supabase
+    .from("documents")
+    .select("id, current_version_id")
+    .eq("supplier_id", input.supplier_id)
+    .eq("source_path", input.source_path)
+    .is("deleted_at", null)
+    .maybeSingle();
+  if (existing?.current_version_id) return { ok: true, skipped: true };
+
+  let documentId = existing?.id as string | undefined;
+  if (!documentId) {
+    const { data: doc, error } = await supabase
+      .from("documents")
+      .insert({
+        supplier_id: input.supplier_id,
+        area: "pricing_agreements",
+        title: input.title,
+        description: input.description || null,
+        source_path: input.source_path,
+        possibly_outdated: input.possibly_outdated === "true",
+      })
+      .select("id")
+      .single();
+    if (error || !doc) return { ok: false, error: friendly(error?.message) };
+    documentId = doc.id as string;
+  }
+  return createVersion(documentId, { ...input, note: "Imported from Onehub" });
+}
+
+export async function setPossiblyOutdated(formData: FormData): Promise<void> {
+  const id = z.string().uuid().parse(formData.get("document_id"));
+  const value = formData.get("possibly_outdated") === "true";
+  const supabase = await createClient();
+  const { error } = await supabase.from("documents").update({ possibly_outdated: value }).eq("id", id);
+  if (error) throw new Error(friendly(error.message));
+  refresh();
+}

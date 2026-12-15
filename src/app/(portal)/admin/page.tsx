@@ -9,6 +9,7 @@ import { createClient } from "@/lib/supabase/server";
 import { formatDate } from "@/lib/files";
 import type { AppRole, Profile } from "@/lib/types";
 import { markAlertsRead } from "./actions";
+import { ImportPanel } from "./import-panel";
 
 export const metadata: Metadata = { title: "Admin" };
 
@@ -17,6 +18,7 @@ const TABS = [
   { key: "people", label: "People" },
   { key: "invite", label: "Invite" },
   { key: "companies", label: "Companies" },
+  { key: "import", label: "Import" },
   { key: "activity", label: "Activity log" },
 ] as const;
 type Tab = (typeof TABS)[number]["key"];
@@ -53,6 +55,7 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
       {tab === "invite" && <Invite />}
       {tab === "companies" && <Companies />}
       {tab === "activity" && <Activity />}
+      {tab === "import" && <Import />}
     </>
   );
 }
@@ -155,7 +158,7 @@ async function Invite() {
   const supabase = await createClient();
   const [{ data: companies }, { data: suppliers }] = await Promise.all([
     supabase.from("companies").select("id, name").order("name"),
-    supabase.from("suppliers").select("id, name").order("name"),
+    supabase.from("suppliers").select("id, name").eq("kind", "supplier").order("name"),
   ]);
   return (
     <section className="card max-w-3xl">
@@ -167,6 +170,12 @@ async function Invite() {
       <InviteForm roles={invitableRoles("group_admin")} companies={companies ?? []} suppliers={suppliers ?? []} />
     </section>
   );
+}
+
+async function Import() {
+  const supabase = await createClient();
+  const { data } = await supabase.from("suppliers").select("id, name, slug, kind").order("name");
+  return <ImportPanel suppliers={data ?? []} />;
 }
 
 async function Companies() {

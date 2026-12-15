@@ -19,7 +19,7 @@ export default async function SupplierPage({ params }: PageProps<"/pricing-agree
   // RLS: supplier users can only load their own supplier.
   const { data: supplier } = await supabase
     .from("suppliers")
-    .select("id, name, slug, contact_name, contact_email, logo_file")
+    .select("id, name, slug, contact_name, contact_email, logo_file, kind")
     .eq("slug", slug)
     .maybeSingle<Supplier>();
   if (!supplier) notFound();
@@ -37,7 +37,7 @@ export default async function SupplierPage({ params }: PageProps<"/pricing-agree
   const { data } = await supabase
     .from("documents")
     .select(
-      "id, supplier_id, area, title, description, current_version_id, created_at, updated_at, deleted_at, document_versions(id, document_id, version_no, file_name, mime_type, size_bytes, note, status, uploaded_by, created_at)",
+      "id, supplier_id, area, title, description, current_version_id, created_at, updated_at, deleted_at, possibly_outdated, source_path, document_versions(id, document_id, version_no, file_name, mime_type, size_bytes, note, status, uploaded_by, created_at)",
     )
     .eq("supplier_id", supplier.id)
     .order("title");
@@ -57,8 +57,15 @@ export default async function SupplierPage({ params }: PageProps<"/pricing-agree
 
   return (
     <>
-      <PageHero eyebrow={isSupplier ? "Your supplier page" : "Pricing Agreements"} title={supplier.name}>
-        {isSupplier ? (
+      <PageHero
+        eyebrow={isSupplier ? "Your supplier page" : supplier.kind === "partner" ? "Partner program" : "Pricing Agreements"}
+        title={supplier.kind === "general" ? "Ragco program documents" : supplier.name}
+      >
+        {supplier.kind === "general" ? (
+          <>The agreement reference guide and other documents that apply across Ragco&apos;s supplier programs.</>
+        ) : supplier.kind === "partner" ? (
+          <>Ragco&apos;s agreement with {supplier.name} and related documents for members.</>
+        ) : isSupplier ? (
           <>Post and update your price sheets, agreements and product information here. Ragco members can view and download them. Every change is kept and the Ragco office is notified.</>
         ) : (
           <>Ragco&apos;s agreements with {supplier.name}, and the documents {supplier.name} posts for members.</>
@@ -78,7 +85,7 @@ export default async function SupplierPage({ params }: PageProps<"/pricing-agree
       )}
 
       <DocumentSection
-        title="Ragco pricing agreements"
+        title={supplier.kind === "supplier" ? "Ragco pricing agreements" : "Documents"}
         intro={isSupplier ? "Posted by the Ragco office. View only." : "Posted by the Ragco office. View and download only."}
         area="pricing_agreements"
         docs={live.filter((d) => d.area === "pricing_agreements")}
@@ -86,6 +93,7 @@ export default async function SupplierPage({ params }: PageProps<"/pricing-agree
         viewer={viewer}
         uploaderNames={uploaderNames}
       />
+      {supplier.kind === "supplier" ? (
       <DocumentSection
         title={isSupplier ? "Your documents" : `From ${supplier.name}`}
         intro={isSupplier ? "Price sheets, agreement documents and product information you post for Ragco members." : "Price sheets and product information posted by the supplier."}
@@ -95,6 +103,7 @@ export default async function SupplierPage({ params }: PageProps<"/pricing-agree
         viewer={viewer}
         uploaderNames={uploaderNames}
       />
+      ) : null}
 
       {viewer.role === "group_admin" && removed.length > 0 && (
         <details className="card">
@@ -151,7 +160,7 @@ function DocumentSection({
         <ul className="divide-y divide-line border-t border-line">
           {visible.map((d) => (
             <li key={d.id} className="px-6 py-4">
-              <DocumentRow doc={d} canEdit={canEdit} uploaderNames={uploaderNames} />
+              <DocumentRow doc={d} canEdit={canEdit} uploaderNames={uploaderNames} isAdmin={viewer.role === "group_admin"} />
             </li>
           ))}
         </ul>
@@ -160,7 +169,17 @@ function DocumentSection({
   );
 }
 
-function DocumentRow({ doc, canEdit, uploaderNames }: { doc: AgreementDocument; canEdit: boolean; uploaderNames: Map<string, string> }) {
+function DocumentRow({
+  doc,
+  canEdit,
+  uploaderNames,
+  isAdmin = false,
+}: {
+  doc: AgreementDocument;
+  canEdit: boolean;
+  uploaderNames: Map<string, string>;
+  isAdmin?: boolean;
+}) {
   const versions = [...doc.document_versions].filter((v) => v.status === "ready").sort((a, b) => b.version_no - a.version_no);
   const current = versions.find((v) => v.id === doc.current_version_id) ?? versions[0];
 
@@ -168,7 +187,14 @@ function DocumentRow({ doc, canEdit, uploaderNames }: { doc: AgreementDocument; 
     <div>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="font-semibold">{doc.title}</div>
+          <div className="font-semibold">
+            {doc.title}
+            {doc.possibly_outdated ? (
+              <span className="pill ml-2 bg-amber-100 align-middle text-amber-900" title="This file may be out of date. Check with the Ragco office before relying on it.">
+                Possibly outdated
+              </span>
+            ) : null}
+          </div>
           {doc.description ? <p className="mt-0.5 text-sm text-muted">{doc.description}</p> : null}
           {current ? (
             <p className="mt-1 text-xs text-muted">
@@ -201,7 +227,12 @@ function DocumentRow({ doc, canEdit, uploaderNames }: { doc: AgreementDocument; 
         </details>
       )}
 
-      {canEdit ? <DocumentControls doc={{ id: doc.id, title: doc.title, description: doc.description }} /> : null}
+      {canEdit ? (
+        <DocumentControls
+          doc={{ id: doc.id, title: doc.title, description: doc.description, possiblyOutdated: doc.possibly_outdated }}
+          isAdmin={isAdmin}
+        />
+      ) : null}
     </div>
   );
 }

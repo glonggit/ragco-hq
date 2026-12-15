@@ -28,7 +28,7 @@ export default async function PricingAgreementsPage({ searchParams }: PageProps<
 
   const supabase = await createClient();
   const [{ data: suppliers }, { data: docs }] = await Promise.all([
-    supabase.from("suppliers").select("id, name, slug").order("name"),
+    supabase.from("suppliers").select("id, name, slug, kind").order("name"),
     supabase.from("documents").select("supplier_id, area, updated_at, current_version_id").is("deleted_at", null),
   ]);
 
@@ -43,6 +43,7 @@ export default async function PricingAgreementsPage({ searchParams }: PageProps<
   }
 
   const list = (suppliers ?? []).filter((s) => !q || s.name.toLowerCase().includes(q.toLowerCase()));
+  const general = (suppliers ?? []).filter((s) => s.kind === "general");
 
   return (
     <>
@@ -60,31 +61,72 @@ export default async function PricingAgreementsPage({ searchParams }: PageProps<
         {q ? <Link href="/pricing-agreements" className="text-sm font-semibold">Clear</Link> : null}
       </form>
 
-      <section aria-label="Suppliers" className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-4">
-        {list.map((s) => {
-          const st = stats.get(s.id);
-          return (
-            <Link
-              key={s.id}
-              href={`/pricing-agreements/${s.slug}`}
-              className="card flex flex-col gap-2 border-t-4 border-ragco-blue text-gray-900 no-underline hover:shadow-md"
-            >
-              <span className="font-display text-lg font-extrabold">{s.name}</span>
-              <span className="text-sm text-muted">
-                {st ? (
-                  <>
-                    {st.agreements} agreement{st.agreements === 1 ? "" : "s"} · {st.supplierDocs} from supplier
-                  </>
-                ) : (
-                  "No documents yet"
-                )}
-              </span>
-              {st?.updated ? <span className="text-xs text-muted">Updated {formatDate(st.updated)}</span> : null}
-            </Link>
-          );
-        })}
-        {list.length === 0 ? <p className="text-sm text-muted">No suppliers match “{q}”.</p> : null}
-      </section>
+      {general.length > 0 && !q ? (
+        <section aria-label="Ragco documents" className="card flex flex-wrap items-center justify-between gap-4 border-l-4 border-ragco-red">
+          <div>
+            <h2 className="font-display text-lg font-extrabold">Ragco program documents</h2>
+            <p className="mt-1 text-sm text-muted">The agreement reference guide and other documents that cover every supplier.</p>
+          </div>
+          <Link href={`/pricing-agreements/${general[0].slug}`} className="btn-secondary">
+            Open{stats.get(general[0].id) ? ` (${stats.get(general[0].id)!.agreements})` : ""}
+          </Link>
+        </section>
+      ) : null}
+
+      <SupplierGrid label="Suppliers" list={list.filter((s) => s.kind === "supplier")} stats={stats} q={q} />
+
+      {list.some((s) => s.kind === "partner") ? (
+        <>
+          <div>
+            <h2 className="font-display text-xl font-extrabold">Partner programs</h2>
+            <p className="mt-1 text-sm text-muted">Shipping and service programs available to Ragco members.</p>
+          </div>
+          <SupplierGrid label="Partner programs" list={list.filter((s) => s.kind === "partner")} stats={stats} q={q} />
+        </>
+      ) : null}
     </>
+  );
+}
+
+type Stat = { agreements: number; supplierDocs: number; updated: string | null };
+
+function SupplierGrid({
+  label,
+  list,
+  stats,
+  q,
+}: {
+  label: string;
+  list: { id: string; name: string; slug: string }[];
+  stats: Map<string, Stat>;
+  q: string;
+}) {
+  if (list.length === 0)
+    return label === "Suppliers" && q ? <p className="text-sm text-muted">No suppliers match “{q}”.</p> : null;
+  return (
+    <section aria-label={label} className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-4">
+      {list.map((s) => {
+        const st = stats.get(s.id);
+        return (
+          <Link
+            key={s.id}
+            href={`/pricing-agreements/${s.slug}`}
+            className="card flex flex-col gap-2 border-t-4 border-ragco-blue text-gray-900 no-underline hover:shadow-md"
+          >
+            <span className="font-display text-lg font-extrabold">{s.name}</span>
+            <span className="text-sm text-muted">
+              {st ? (
+                <>
+                  {st.agreements} agreement{st.agreements === 1 ? "" : "s"} · {st.supplierDocs} from supplier
+                </>
+              ) : (
+                "No documents yet"
+              )}
+            </span>
+            {st?.updated ? <span className="text-xs text-muted">Updated {formatDate(st.updated)}</span> : null}
+          </Link>
+        );
+      })}
+    </section>
   );
 }

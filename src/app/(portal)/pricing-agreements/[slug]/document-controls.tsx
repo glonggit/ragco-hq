@@ -7,13 +7,14 @@ import {
   prepareNewVersion,
   publishVersion,
   removeDocument,
+  setPossiblyOutdated,
   updateDocumentDetails,
 } from "../actions";
 
-type Doc = { id: string; title: string; description: string | null };
+type Doc = { id: string; title: string; description: string | null; possiblyOutdated?: boolean };
 
 /** Editor tools for one document: new version, edit details, remove. */
-export function DocumentControls({ doc }: { doc: Doc }) {
+export function DocumentControls({ doc, isAdmin = false }: { doc: Doc; isAdmin?: boolean }) {
   const [open, setOpen] = useState<"none" | "version" | "details">("none");
   const [state, action, pending] = useActionState(updateDocumentDetails, null);
 
@@ -35,6 +36,13 @@ export function DocumentControls({ doc }: { doc: Doc }) {
           <input type="hidden" name="document_id" value={doc.id} />
           <button className="btn-danger btn-sm">Remove</button>
         </form>
+        {isAdmin ? (
+          <form action={setPossiblyOutdated}>
+            <input type="hidden" name="document_id" value={doc.id} />
+            <input type="hidden" name="possibly_outdated" value={String(!doc.possiblyOutdated)} />
+            <button className="btn-secondary btn-sm">{doc.possiblyOutdated ? "Clear outdated label" : "Mark possibly outdated"}</button>
+          </form>
+        ) : null}
       </div>
 
       {open === "version" && (

@@ -43,7 +43,9 @@ insert into t.ids select 'proco', id from public.suppliers where slug = 'proco';
 -- ---------------------------------------------------------------------------
 select t.ok((select count(*) from public.companies) = 55, 'seed: 55 member companies (Columbus + Tupelo merged)');
 select t.ok((select count(*) from public.locations) = 68, 'seed: 68 locations');
-select t.ok((select count(*) from public.suppliers) = 47, 'seed: 47 suppliers');
+select t.ok((select count(*) from public.suppliers where kind = 'supplier') = 61, 'seed: 47 suppliers + 14 from Onehub');
+select t.ok((select count(*) from public.suppliers where kind = 'partner') = 2, 'seed: 2 partner programs');
+select t.ok((select count(*) from public.suppliers where kind = 'general') = 1, 'seed: Ragco general documents');
 select t.ok((select count(*) from public.asset_categories) = 7, 'seed: 7 asset categories');
 select t.ok((select count(*) from public.locations l join public.companies c on c.id = l.company_id
              where c.name = 'Columbus Rubber & Gasket') = 2, 'seed: Columbus company has Columbus and Tupelo locations');
@@ -92,7 +94,7 @@ reset role;
 -- ---------------------------------------------------------------------------
 select t.login('mu@acadiana.test'); set role authenticated;
 select t.ok((select count(*) from public.companies) = 55, 'member sees member directory');
-select t.ok((select count(*) from public.suppliers) = 47, 'member sees all suppliers');
+select t.ok((select count(*) from public.suppliers) = 64, 'member sees all suppliers');
 select t.ok((select count(*) from public.profiles) = 1, 'member user sees only own profile');
 select t.ok((select count(*) from public.audit_log) = 0, 'member cannot read audit log');
 reset role;
@@ -179,6 +181,11 @@ select t.login('geoff@ragco.com'); set role authenticated;
 select t.lives($$select public.publish_document_version(t.id('dixon_pa_v1'))$$, 'group admin publishes version 1');
 reset role;
 select t.ok((select current_version_id from public.documents where id = t.id('dixon_pa')) = t.id('dixon_pa_v1'), 'current version set on publish');
+select t.login('geoff@ragco.com'); set role authenticated;
+select t.lives($$insert into public.documents(supplier_id, area, title, source_path, possibly_outdated) values (t.id('dixon'), 'pricing_agreements', 'Imported', 'Dixon/a.pdf', true)$$, 'import records its Onehub path');
+select t.throws($$insert into public.documents(supplier_id, area, title, source_path) values (t.id('dixon'), 'pricing_agreements', 'Imported again', 'Dixon/a.pdf')$$, 'the same Onehub file cannot be imported twice');
+delete from public.documents where source_path = 'Dixon/a.pdf';
+reset role;
 select t.ok((select count(*) from public.admin_alerts) = 0, 'no alert for admin changes');
 
 select t.login('rep@dixon.test'); set role authenticated;
