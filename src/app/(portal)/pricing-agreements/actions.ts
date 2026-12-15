@@ -191,9 +191,14 @@ export async function setPossiblyOutdated(formData: FormData): Promise<void> {
 // ---------------------------------------------------------------------------
 const LOGO_TYPES = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" } as const;
 
+/** Ragco admins: any supplier. Supplier users: their own supplier only. */
+function canSetLogo(viewer: Awaited<ReturnType<typeof getViewer>>, supplierId: string) {
+  return viewer?.role === "group_admin" || (viewer?.role === "supplier_user" && viewer.supplierId === supplierId);
+}
+
 export async function prepareLogoUpload(supplierId: string, contentType: string, size: number): Promise<PrepareResult> {
   const viewer = await getViewer();
-  if (viewer?.role !== "group_admin") return { ok: false, error: "Only Ragco admins can change logos." };
+  if (!canSetLogo(viewer, supplierId)) return { ok: false, error: "You can't change this logo." };
   const ext = LOGO_TYPES[contentType as keyof typeof LOGO_TYPES];
   if (!ext) return { ok: false, error: "Use a PNG, JPG or WebP image." };
   if (size > 2 * 1024 * 1024) return { ok: false, error: "Logos can be up to 2 MB." };
@@ -211,15 +216,13 @@ export async function prepareLogoUpload(supplierId: string, contentType: string,
 
 export async function saveSupplierLogo(supplierId: string, path: string | null): Promise<ActionResult> {
   const viewer = await getViewer();
-  if (viewer?.role !== "group_admin") return { ok: false, error: "Only Ragco admins can change logos." };
+  if (!canSetLogo(viewer, supplierId)) return { ok: false, error: "You can't change this logo." };
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("suppliers")
-    .update({ logo_path: path })
-    .eq("id", z.string().uuid().parse(supplierId))
-    .select("id");
+  const { error } = await supabase.rpc("set_supplier_logo", {
+    p_supplier_id: z.string().uuid().parse(supplierId),
+    p_logo_path: path,
+  });
   if (error) return { ok: false, error: friendly(error.message) };
-  if (!data?.length) return { ok: false, error: "You don't have permission to do that." };
   refresh();
   return { ok: true };
 }

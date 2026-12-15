@@ -282,6 +282,15 @@ reset role;
 
 -- Supplier removes a document
 select t.login('rep@dixon.test'); set role authenticated;
+reset role;
+select t.login('ca@acadiana.test'); set role authenticated;
+select t.throws($$select public.remove_document(t.id('dixon_ps'))$$, 'company admin cannot remove a supplier''s document');
+reset role;
+select t.login('mu2@bluewater.test'); set role authenticated;
+select t.throws($$select public.remove_document(t.id('dixon_ps'))$$, 'member cannot remove a supplier''s document');
+select t.throws($$select public.remove_document(t.id('dixon_pa'))$$, 'member cannot remove a Ragco agreement');
+reset role;
+select t.login('rep@dixon.test'); set role authenticated;
 select t.throws($$select public.remove_document(t.id('dixon_pa'))$$, 'supplier cannot remove a Ragco agreement');
 reset role;
 select t.login('rep@proco.test'); set role authenticated;
@@ -356,6 +365,8 @@ select t.ok((select count(*) from public.companies) = 0, 'removed user sees no d
 select t.ok((select count(*) from public.documents) = 0, 'removed user sees no agreements');
 select t.ok((select count(*) from public.assets) = 0, 'removed user sees no assets');
 select t.throws($$insert into public.assets(category_id, title, file_name) values (t.id('catalogs'), 'x', 'x.pdf')$$, 'removed user cannot upload');
+select t.throws($$select public.set_company_agreement_visibility(t.id('acadiana'), false)$$, 'removed user cannot change company settings');
+select t.throws($$select public.remove_asset(t.id('asset1'))$$, 'removed user cannot remove assets');
 reset role;
 
 -- ---------------------------------------------------------------------------
@@ -385,6 +396,16 @@ select t.login('geoff@ragco.com'); set role authenticated;
 select t.lives($$update public.suppliers set logo_path = 'dixon/1.png' where id = t.id('dixon')$$, 'Ragco admin sets a logo');
 reset role;
 select t.ok((select logo_path from public.suppliers where id = t.id('dixon')) = 'dixon/1.png', 'logo saved');
+select t.login('rep@dixon.test'); set role authenticated;
+select t.lives($$select public.set_supplier_logo(t.id('dixon'), 'dixon/2.png')$$, 'supplier sets its own logo');
+select t.throws($$select public.set_supplier_logo(t.id('proco'), 'proco/2.png')$$, 'supplier cannot set another supplier''s logo');
+select t.throws($$select public.set_supplier_logo(t.id('dixon'), 'proco/evil.png')$$, 'logo must be in the supplier''s own folder');
+reset role;
+select t.login('ca@acadiana.test'); set role authenticated;
+select t.throws($$select public.set_supplier_logo(t.id('dixon'), 'dixon/3.png')$$, 'members cannot set logos');
+reset role;
+select t.ok((select logo_path from public.suppliers where id = t.id('dixon')) = 'dixon/2.png', 'supplier logo saved');
+select t.ok((select count(*) from public.admin_alerts where kind = 'logo_changed') = 1, 'admins alerted when a supplier changes its logo');
 
 -- ---------------------------------------------------------------------------
 -- Report

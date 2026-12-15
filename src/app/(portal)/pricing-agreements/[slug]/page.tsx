@@ -87,7 +87,7 @@ export default async function SupplierPage({ params }: PageProps<"/pricing-agree
         )}
       </PageHero>
 
-      {viewer.role === "group_admin" ? (
+      {viewer.role === "group_admin" || (isSupplier && viewer.supplierId === supplier.id) ? (
         <LogoControls supplierId={supplier.id} supplierName={supplier.name} hasUploadedLogo={Boolean(supplier.logo_path)} />
       ) : null}
 
