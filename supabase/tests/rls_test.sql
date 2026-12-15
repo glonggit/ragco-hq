@@ -114,9 +114,12 @@ select t.ok((select count(*) from public.profiles) = 8, 'group admin sees everyo
 reset role;
 
 set role anon;
-select t.ok((select count(*) from public.companies) = 0, 'signed-out visitor sees nothing');
-select t.ok((select count(*) from public.suppliers) = 0, 'signed-out visitor sees no suppliers');
+select t.throws($$select count(*) from public.companies$$, 'signed-out visitor is refused companies');
+select t.throws($$select count(*) from public.suppliers$$, 'signed-out visitor is refused suppliers');
+select t.throws($$select count(*) from public.documents$$, 'signed-out visitor is refused documents');
 reset role;
+select t.ok(not has_table_privilege('authenticated', 'public.companies', 'TRUNCATE'), 'signed-in users cannot truncate tables');
+select t.ok(not has_table_privilege('authenticated', 'public.profiles', 'INSERT'), 'signed-in users cannot insert profiles');
 
 -- ---------------------------------------------------------------------------
 -- No self-promotion

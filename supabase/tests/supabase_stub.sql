@@ -33,8 +33,9 @@ create table if not exists storage.objects (
   unique (bucket_id, name)
 );
 
--- Supabase's default privileges on the public schema.
+-- Supabase's default privileges on the public schema. Newer projects give
+-- the API roles only REFERENCES, TRIGGER and TRUNCATE on new tables (no
+-- SELECT/INSERT/UPDATE/DELETE); migration 3 grants what the app needs.
 grant usage on schema public to anon, authenticated, service_role;
-alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
-alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
+alter default privileges in schema public grant references, trigger, truncate on tables to anon, authenticated, service_role;
 alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
