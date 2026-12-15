@@ -15,16 +15,18 @@
   --font-display: "Archivo", "Inter Variable", system-ui, sans-serif;
 }
 
-html {
-  background: var(--color-mist);
-  color: #111827;
-}
-
-a {
-  color: var(--color-ragco-blue);
-}
-a:hover {
-  color: var(--color-ragco-blue-dark);
+/* Base styles live in a layer so Tailwind classes (text-white etc.) can override them. */
+@layer base {
+  html {
+    background: var(--color-mist);
+    color: #111827;
+  }
+  a {
+    color: var(--color-ragco-blue);
+  }
+  a:hover {
+    color: var(--color-ragco-blue-dark);
+  }
 }
 
 :focus-visible {
