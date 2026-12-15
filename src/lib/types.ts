@@ -1,6 +1,12 @@
 export type AppRole = "group_admin" | "company_admin" | "member_user" | "supplier_user";
 export type UserStatus = "active" | "disabled";
 export type DocArea = "pricing_agreements" | "supplier_page";
+export type DocCategory = "price_file" | "agreement" | "other";
+export const DOC_CATEGORIES: { value: DocCategory; label: string }[] = [
+  { value: "price_file", label: "Price files" },
+  { value: "agreement", label: "Agreement info" },
+  { value: "other", label: "Other" },
+];
 
 export type Viewer = {
   id: string;
@@ -67,6 +73,7 @@ export type AgreementDocument = {
   deleted_at: string | null;
   possibly_outdated: boolean;
   source_path: string | null;
+  category: DocCategory;
   document_versions: DocumentVersion[];
 };
 

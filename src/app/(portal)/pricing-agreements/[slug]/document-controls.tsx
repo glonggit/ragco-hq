@@ -2,6 +2,7 @@
 import { useActionState, useState } from "react";
 import { FileUploadForm } from "@/components/file-upload-form";
 import { FormMessage } from "@/components/brand";
+import { DOC_CATEGORIES, type DocCategory } from "@/lib/types";
 import {
   prepareNewDocument,
   prepareNewVersion,
@@ -11,7 +12,21 @@ import {
   updateDocumentDetails,
 } from "../actions";
 
-type Doc = { id: string; title: string; description: string | null; possiblyOutdated?: boolean };
+type Doc = { id: string; title: string; description: string | null; category: DocCategory; possiblyOutdated?: boolean };
+
+function CategorySelect({ id, defaultValue }: { id: string; defaultValue?: DocCategory }) {
+  return (
+    <div>
+      <label className="label" htmlFor={id}>Type of file</label>
+      <select className="field" id={id} name="category" defaultValue={defaultValue ?? ""} required>
+        {defaultValue ? null : <option value="" disabled>Choose…</option>}
+        {DOC_CATEGORIES.map((c) => (
+          <option key={c.value} value={c.value}>{c.value === "other" ? "Other (brochures, catalogs, maps…)" : c.label.replace(/s$/, "")}</option>
+        ))}
+      </select>
+    </div>
+  );
+}
 
 /** Editor tools for one document: new version, edit details, remove. */
 export function DocumentControls({ doc, isAdmin = false }: { doc: Doc; isAdmin?: boolean }) {
@@ -64,6 +79,7 @@ export function DocumentControls({ doc, isAdmin = false }: { doc: Doc; isAdmin?:
             <label className="label" htmlFor={`title-${doc.id}`}>Title</label>
             <input className="field" id={`title-${doc.id}`} name="title" defaultValue={doc.title} required maxLength={200} />
           </div>
+          <CategorySelect id={`cat-${doc.id}`} defaultValue={doc.category} />
           <div>
             <label className="label" htmlFor={`desc-${doc.id}`}>Description</label>
             <textarea className="field" id={`desc-${doc.id}`} name="description" defaultValue={doc.description ?? ""} rows={2} maxLength={2000} />
@@ -93,6 +109,7 @@ export function AddDocumentForm({ supplierId, area, label }: { supplierId: strin
           <label className="label" htmlFor={`new-title-${area}`}>Title</label>
           <input className="field" id={`new-title-${area}`} name="title" required maxLength={200} placeholder="e.g. 2027 price sheet" />
         </div>
+        <CategorySelect id={`new-cat-${area}`} />
         <div>
           <label className="label" htmlFor={`new-desc-${area}`}>Description (optional)</label>
           <textarea className="field" id={`new-desc-${area}`} name="description" rows={2} maxLength={2000} />

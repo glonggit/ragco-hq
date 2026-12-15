@@ -407,6 +407,28 @@ reset role;
 select t.ok((select logo_path from public.suppliers where id = t.id('dixon')) = 'dixon/2.png', 'supplier logo saved');
 select t.ok((select count(*) from public.admin_alerts where kind = 'logo_changed') = 1, 'admins alerted when a supplier changes its logo');
 
+-- Document categories
+select t.ok(public.guess_doc_category('Contracts & Agreements/Dixon/Dixon Agreement Pricing 2026.xlsx') = 'price_file', 'spreadsheet with pricing is a price file (folder name ignored)');
+select t.ok(public.guess_doc_category('American Braiding RAGCO Special Pricing Agreement 2025.pdf') = 'agreement', 'pricing agreement is agreement info');
+select t.ok(public.guess_doc_category('3S Ragco 2025 Rebate Program.pdf') = 'agreement', 'rebate program is agreement info');
+select t.ok(public.guess_doc_category('Thermodyn October 2025.pdf') = 'price_file', 'dated supplier sheet is a price file');
+select t.ok(public.guess_doc_category('Thermoid Territory Map Feb 17 2026 Page 1.pdf') = 'other', 'territory map is other');
+select t.ok(public.guess_doc_category('ADAPTALL MASTER CROSSOVER.xlsx') = 'other', 'cross reference spreadsheet is other');
+select t.ok((select category from public.documents where id = t.id('dixon_pa')) = 'agreement', 'existing document got a category');
+select t.login('rep@dixon.test'); set role authenticated;
+select t.lives($$insert into public.documents(supplier_id, area, title, category) values (t.id('dixon'), 'supplier_page', 'Catalog 2027', 'other')$$, 'supplier adds a document with a category');
+select t.lives($$update public.documents set category = 'price_file' where title = 'Catalog 2027'$$, 'supplier changes the category of its own document');
+select t.ok((select category from public.documents where title = 'Catalog 2027') = 'price_file', 'category changed');
+update public.documents set category = 'other' where id = t.id('dixon_pa');
+reset role;
+select t.ok((select category from public.documents where id = t.id('dixon_pa')) = 'agreement', 'supplier cannot recategorize a Ragco agreement');
+select t.login('mu2@bluewater.test'); set role authenticated;
+update public.documents set category = 'other' where title = 'Catalog 2027';
+reset role;
+select t.ok((select category from public.documents where title = 'Catalog 2027') = 'price_file', 'members cannot change categories');
+insert into public.documents(supplier_id, area, title, source_path) values (t.id('dixon'), 'pricing_agreements', 'Imported', 'X/Dixon/Dixon Coupling Agreement 2026.pdf');
+select t.ok((select category from public.documents where title = 'Imported') = 'agreement', 'imports without a category are sorted automatically');
+
 -- ---------------------------------------------------------------------------
 -- Report
 -- ---------------------------------------------------------------------------

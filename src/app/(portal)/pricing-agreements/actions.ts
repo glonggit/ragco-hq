@@ -18,6 +18,7 @@ const fileFields = {
 const newDocument = z.object({
   supplier_id: z.string().uuid(),
   area: z.enum(["pricing_agreements", "supplier_page"]),
+  category: z.enum(["price_file", "agreement", "other"], { message: "Choose what kind of file this is." }),
   title: z.string().trim().min(1, "Give the document a title.").max(200),
   description: z.string().trim().max(2000).optional(),
   ...fileFields,
@@ -41,7 +42,7 @@ export async function prepareNewDocument(formData: FormData): Promise<PrepareRes
   const supabase = await createClient();
   const { data: doc, error: docError } = await supabase
     .from("documents")
-    .insert({ supplier_id: input.supplier_id, area: input.area, title: input.title, description: input.description || null })
+    .insert({ supplier_id: input.supplier_id, area: input.area, category: input.category, title: input.title, description: input.description || null })
     .select("id")
     .single();
   if (docError || !doc) return { ok: false, error: friendly(docError?.message) };
@@ -94,6 +95,7 @@ export async function publishVersion(versionId: string): Promise<ActionResult> {
 
 const details = z.object({
   document_id: z.string().uuid(),
+  category: z.enum(["price_file", "agreement", "other"]),
   title: z.string().trim().min(1, "Give the document a title.").max(200),
   description: z.string().trim().max(2000).optional(),
 });
@@ -104,7 +106,7 @@ export async function updateDocumentDetails(_prev: ActionResult | null, formData
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("documents")
-    .update({ title: parsed.data.title, description: parsed.data.description || null })
+    .update({ title: parsed.data.title, description: parsed.data.description || null, category: parsed.data.category })
     .eq("id", parsed.data.document_id)
     .select("id");
   if (error) return { ok: false, error: friendly(error.message) };

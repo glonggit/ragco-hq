@@ -8,7 +8,7 @@ import { canEditDocument } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
 import { formatBytes, formatDate } from "@/lib/files";
 import { logoFor } from "@/lib/logos";
-import type { AgreementDocument, DocArea, Supplier, Viewer } from "@/lib/types";
+import { DOC_CATEGORIES, type AgreementDocument, type DocArea, type Supplier, type Viewer } from "@/lib/types";
 import { AddDocumentForm, DocumentControls } from "./document-controls";
 import { LogoControls } from "./logo-controls";
 
@@ -42,7 +42,7 @@ export default async function SupplierPage({ params }: PageProps<"/pricing-agree
   const { data, error } = await supabase
     .from("documents")
     .select(
-      "id, supplier_id, area, title, description, current_version_id, created_at, updated_at, deleted_at, possibly_outdated, source_path, document_versions!document_versions_document_id_fkey(id, document_id, version_no, file_name, mime_type, size_bytes, note, status, uploaded_by, created_at)",
+      "id, supplier_id, area, title, description, current_version_id, created_at, updated_at, deleted_at, possibly_outdated, source_path, category, document_versions!document_versions_document_id_fkey(id, document_id, version_no, file_name, mime_type, size_bytes, note, status, uploaded_by, created_at)",
     )
     .eq("supplier_id", supplier.id)
     .order("title");
@@ -176,13 +176,25 @@ function DocumentSection({
       {visible.length === 0 ? (
         <p className="border-t border-line px-6 py-5 text-sm text-muted">Nothing posted yet.</p>
       ) : (
-        <ul className="divide-y divide-line border-t border-line">
-          {visible.map((d) => (
-            <li key={d.id} className="px-6 py-4">
-              <DocumentRow doc={d} canEdit={canEdit} uploaderNames={uploaderNames} isAdmin={viewer.role === "group_admin"} />
-            </li>
-          ))}
-        </ul>
+        DOC_CATEGORIES.map((c) => {
+          const group = visible.filter((d) => d.category === c.value);
+          if (group.length === 0) return null;
+          return (
+            <div key={c.value} className="border-t border-line">
+              <h3 className="flex items-center gap-2 bg-mist/60 px-6 py-2.5 text-xs font-bold uppercase tracking-wider text-navy">
+                {c.label}
+                <span className="pill bg-white text-muted">{group.length}</span>
+              </h3>
+              <ul className="divide-y divide-line border-t border-line">
+                {group.map((d) => (
+                  <li key={d.id} className="px-6 py-4">
+                    <DocumentRow doc={d} canEdit={canEdit} uploaderNames={uploaderNames} isAdmin={viewer.role === "group_admin"} />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          );
+        })
       )}
     </section>
   );
@@ -248,7 +260,7 @@ function DocumentRow({
 
       {canEdit ? (
         <DocumentControls
-          doc={{ id: doc.id, title: doc.title, description: doc.description, possiblyOutdated: doc.possibly_outdated }}
+          doc={{ id: doc.id, title: doc.title, description: doc.description, category: doc.category, possiblyOutdated: doc.possibly_outdated }}
           isAdmin={isAdmin}
         />
       ) : null}
