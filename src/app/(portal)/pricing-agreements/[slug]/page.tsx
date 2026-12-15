@@ -10,6 +10,7 @@ import { formatBytes, formatDate } from "@/lib/files";
 import { logoFor } from "@/lib/logos";
 import type { AgreementDocument, DocArea, Supplier, Viewer } from "@/lib/types";
 import { AddDocumentForm, DocumentControls } from "./document-controls";
+import { LogoControls } from "./logo-controls";
 
 export const metadata: Metadata = { title: "Supplier" };
 
@@ -21,7 +22,7 @@ export default async function SupplierPage({ params }: PageProps<"/pricing-agree
   // RLS: supplier users can only load their own supplier.
   const { data: supplier } = await supabase
     .from("suppliers")
-    .select("id, name, slug, contact_name, contact_email, logo_file, kind")
+    .select("id, name, slug, contact_name, contact_email, logo_file, kind, logo_path")
     .eq("slug", slug)
     .maybeSingle<Supplier>();
   if (!supplier) notFound();
@@ -66,10 +67,10 @@ export default async function SupplierPage({ params }: PageProps<"/pricing-agree
         eyebrow={isSupplier ? "Your supplier page" : supplier.kind === "partner" ? "Partner program" : "Pricing Agreements"}
         title={supplier.kind === "general" ? "Ragco program documents" : supplier.name}
         actions={
-          logoFor(supplier.slug) ? (
+          logoFor(supplier) ? (
             <span className="relative block h-24 w-56 rounded-xl bg-white p-3">
               <span className="relative block h-full w-full">
-                <Image src={logoFor(supplier.slug)!} alt={`${supplier.name} logo`} fill unoptimized className="object-contain" sizes="224px" />
+                <Image src={logoFor(supplier)!} alt={`${supplier.name} logo`} fill unoptimized className="object-contain" sizes="224px" />
               </span>
             </span>
           ) : undefined
@@ -85,6 +86,10 @@ export default async function SupplierPage({ params }: PageProps<"/pricing-agree
           <>Ragco&apos;s agreements with {supplier.name}, and the documents {supplier.name} posts for members.</>
         )}
       </PageHero>
+
+      {viewer.role === "group_admin" ? (
+        <LogoControls supplierId={supplier.id} supplierName={supplier.name} hasUploadedLogo={Boolean(supplier.logo_path)} />
+      ) : null}
 
       {!isSupplier && (
         <div className="flex flex-wrap items-center justify-between gap-3 text-sm">

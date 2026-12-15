@@ -185,3 +185,41 @@ export async function setPossiblyOutdated(formData: FormData): Promise<void> {
   if (error) throw new Error(friendly(error.message));
   refresh();
 }
+
+// ---------------------------------------------------------------------------
+// Supplier logos (Ragco admins)
+// ---------------------------------------------------------------------------
+const LOGO_TYPES = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" } as const;
+
+export async function prepareLogoUpload(supplierId: string, contentType: string, size: number): Promise<PrepareResult> {
+  const viewer = await getViewer();
+  if (viewer?.role !== "group_admin") return { ok: false, error: "Only Ragco admins can change logos." };
+  const ext = LOGO_TYPES[contentType as keyof typeof LOGO_TYPES];
+  if (!ext) return { ok: false, error: "Use a PNG, JPG or WebP image." };
+  if (size > 2 * 1024 * 1024) return { ok: false, error: "Logos can be up to 2 MB." };
+  const supabase = await createClient();
+  const { data: supplier } = await supabase.from("suppliers").select("slug").eq("id", z.string().uuid().parse(supplierId)).single();
+  if (!supplier) return { ok: false, error: "Supplier not found." };
+  const path = `${supplier.slug}/${Date.now()}.${ext}`;
+  try {
+    const signed = await signedUploadFor("logos", path);
+    return { ok: true, bucket: "logos", path: signed.path, token: signed.token, publishId: path };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Could not prepare the upload." };
+  }
+}
+
+export async function saveSupplierLogo(supplierId: string, path: string | null): Promise<ActionResult> {
+  const viewer = await getViewer();
+  if (viewer?.role !== "group_admin") return { ok: false, error: "Only Ragco admins can change logos." };
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("suppliers")
+    .update({ logo_path: path })
+    .eq("id", z.string().uuid().parse(supplierId))
+    .select("id");
+  if (error) return { ok: false, error: friendly(error.message) };
+  if (!data?.length) return { ok: false, error: "You don't have permission to do that." };
+  refresh();
+  return { ok: true };
+}

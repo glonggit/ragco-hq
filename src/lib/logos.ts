@@ -1,3 +1,5 @@
+import { SUPABASE_URL } from "@/lib/env";
+
 // Supplier logos in public/logos/<slug>.png, from the MFG Logos folder
 // (Dec 2026), trimmed and resized. Add a file and its slug here to show
 // a new logo.
@@ -64,6 +66,10 @@ const SUPPLIER_LOGOS = new Set<string>([
   "world-wide-fittings",
 ]);
 
-export function logoFor(slug: string): string | null {
-  return SUPPLIER_LOGOS.has(slug) ? `/logos/${slug}.png` : null;
+export const LOGOS_BUCKET = "logos";
+
+/** An uploaded logo (Supabase "logos" bucket) wins over the built-in one. */
+export function logoFor(supplier: { slug: string; logo_path?: string | null }): string | null {
+  if (supplier.logo_path) return `${SUPABASE_URL}/storage/v1/object/public/${LOGOS_BUCKET}/${supplier.logo_path}`;
+  return SUPPLIER_LOGOS.has(supplier.slug) ? `/logos/${supplier.slug}.png` : null;
 }

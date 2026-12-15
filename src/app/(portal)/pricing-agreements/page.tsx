@@ -30,7 +30,7 @@ export default async function PricingAgreementsPage({ searchParams }: PageProps<
 
   const supabase = await createClient();
   const [{ data: suppliers }, { data: docs }] = await Promise.all([
-    supabase.from("suppliers").select("id, name, slug, kind").order("name"),
+    supabase.from("suppliers").select("id, name, slug, kind, logo_path").order("name"),
     supabase.from("documents").select("supplier_id, area, updated_at, current_version_id").is("deleted_at", null),
   ]);
 
@@ -99,7 +99,7 @@ export function SupplierGrid({
   q,
 }: {
   label: string;
-  list: { id: string; name: string; slug: string }[];
+  list: { id: string; name: string; slug: string; logo_path?: string | null }[];
   stats: Map<string, Stat>;
   q: string;
 }) {
@@ -115,9 +115,9 @@ export function SupplierGrid({
             href={`/pricing-agreements/${s.slug}`}
             className="card flex flex-col gap-2 border-t-4 border-ragco-blue text-gray-900 no-underline hover:shadow-md"
           >
-            {logoFor(s.slug) ? (
+            {logoFor(s) ? (
               <span className="relative block h-16 w-full">
-                <Image src={logoFor(s.slug)!} alt="" fill unoptimized className="object-contain object-left" sizes="250px" />
+                <Image src={logoFor(s)!} alt="" fill unoptimized className="object-contain object-left" sizes="250px" />
               </span>
             ) : null}
             <span className="font-display text-lg font-extrabold">{s.name}</span>

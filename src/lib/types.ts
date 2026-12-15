@@ -26,6 +26,7 @@ export type Supplier = {
   contact_email: string | null;
   logo_file: string | null;
   kind: "supplier" | "partner" | "general";
+  logo_path: string | null;
 };
 
 export type Profile = {

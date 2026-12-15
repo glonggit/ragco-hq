@@ -371,6 +371,22 @@ select t.throws($$insert into public.policy_acceptances(user_id, policy_id) valu
 reset role;
 
 -- ---------------------------------------------------------------------------
+-- Supplier logos: only Ragco admins set them
+-- ---------------------------------------------------------------------------
+select t.ok((select public from storage.buckets where id = 'logos'), 'logos bucket is public');
+select t.login('rep@dixon.test'); set role authenticated;
+update public.suppliers set logo_path = 'dixon/evil.png' where id = t.id('dixon');
+reset role;
+select t.login('ca@acadiana.test'); set role authenticated;
+update public.suppliers set logo_path = 'dixon/evil.png' where id = t.id('dixon');
+reset role;
+select t.ok((select logo_path is null from public.suppliers where id = t.id('dixon')), 'suppliers and members cannot change a logo');
+select t.login('geoff@ragco.com'); set role authenticated;
+select t.lives($$update public.suppliers set logo_path = 'dixon/1.png' where id = t.id('dixon')$$, 'Ragco admin sets a logo');
+reset role;
+select t.ok((select logo_path from public.suppliers where id = t.id('dixon')) = 'dixon/1.png', 'logo saved');
+
+-- ---------------------------------------------------------------------------
 -- Report
 -- ---------------------------------------------------------------------------
 \pset pager off
