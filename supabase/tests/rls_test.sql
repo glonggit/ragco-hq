@@ -463,6 +463,46 @@ select t.ok((select count(*) from public.asset_counts()) = 0, 'suppliers see no 
 select t.ok((select count(*) from public.asset_groups(t.id('events'))) = 0, 'suppliers see no asset groups');
 reset role;
 
+-- Webinars (migration 9)
+select t.login('geoff@ragco.com'); set role authenticated;
+select t.lives($$insert into public.webinars(title, supplier_id, stream_uid, upload_url, source_path, status) values ('Dixon webinar', t.id('dixon'), 'abc', 'https://upload.example/abc', 'Webinars/Dixon.mp4', 'uploading')$$, 'admin adds a webinar');
+select t.throws($$insert into public.webinars(title, source_path) values ('dup', 'Webinars/Dixon.mp4')$$, 'same recording cannot be added twice');
+select t.lives($$update public.webinars set status = 'processing' where title = 'Dixon webinar'$$, 'admin marks the upload finished');
+select t.ok((select upload_url is null from public.webinars where title = 'Dixon webinar'), 'upload link cleared once uploaded');
+reset role;
+select t.login('mu2@bluewater.test'); set role authenticated;
+select t.ok((select count(*) from public.webinars) = 0, 'members do not see webinars that are not ready');
+select t.throws($$insert into public.webinars(title) values ('x')$$, 'members cannot add webinars');
+reset role;
+select t.login('geoff@ragco.com'); set role authenticated;
+select t.lives($$update public.webinars set status = 'ready', stream_host = 'customer-x.cloudflarestream.com', duration_seconds = 3600 where title = 'Dixon webinar'$$, 'admin marks it ready');
+reset role;
+select t.login('mu2@bluewater.test'); set role authenticated;
+select t.ok((select count(*) from public.webinars) = 1, 'members see ready webinars');
+update public.webinars set title = 'defaced';
+select t.ok((select title from public.webinars limit 1) = 'Dixon webinar', 'members cannot edit webinars');
+reset role;
+select t.login('rep@dixon.test'); set role authenticated;
+select t.ok((select count(*) from public.webinars) = 0, 'suppliers do not see webinars');
+reset role;
+select t.login('geoff@ragco.com'); set role authenticated;
+select t.lives($$update public.webinars set deleted_at = now() where title = 'Dixon webinar'$$, 'admin removes a webinar');
+reset role;
+select t.login('mu2@bluewater.test'); set role authenticated;
+select t.ok((select count(*) from public.webinars) = 0, 'removed webinars are hidden');
+select t.throws($$select public.get_private_setting('cloudflare_stream_signing_key')$$, 'members cannot read server settings');
+reset role;
+select t.login('geoff@ragco.com'); set role authenticated;
+select t.throws($$select public.get_private_setting('cloudflare_stream_signing_key')$$, 'not even admins read server settings directly');
+select t.throws($$select * from private.settings$$, 'the private schema is not reachable');
+reset role;
+-- The server (service role) can store and read settings; this errors if it can't.
+set role service_role;
+select public.set_private_setting('k', 'v');
+create temp table server_read as select public.get_private_setting('k') as v;
+reset role;
+select t.ok((select v from server_read) = 'v', 'the server stores and reads its settings');
+
 -- ---------------------------------------------------------------------------
 -- Report
 -- ---------------------------------------------------------------------------

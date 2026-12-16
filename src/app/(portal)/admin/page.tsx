@@ -11,6 +11,8 @@ import type { AppRole, Profile } from "@/lib/types";
 import { markAlertsRead } from "./actions";
 import { ImportPanel } from "./import-panel";
 import { AssetsImportPanel } from "./assets-import-panel";
+import { WebinarsImportPanel } from "./webinars-import-panel";
+import { signingKey, streamConfigured } from "@/lib/cloudflare-stream";
 
 export const metadata: Metadata = { title: "Admin" };
 
@@ -56,7 +58,7 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
       {tab === "invite" && <Invite />}
       {tab === "companies" && <Companies />}
       {tab === "activity" && <Activity />}
-      {tab === "import" && <Import what={params.what === "assets" ? "assets" : "agreements"} />}
+      {tab === "import" && <Import what={params.what === "assets" || params.what === "webinars" ? params.what : "agreements"} />}
     </>
   );
 }
@@ -173,7 +175,7 @@ async function Invite() {
   );
 }
 
-async function Import({ what }: { what: "agreements" | "assets" }) {
+async function Import({ what }: { what: "agreements" | "assets" | "webinars" }) {
   const supabase = await createClient();
   const switcher = (
     <nav aria-label="What to import" className="flex flex-wrap gap-2 text-sm">
@@ -181,6 +183,7 @@ async function Import({ what }: { what: "agreements" | "assets" }) {
         [
           ["agreements", "Pricing agreements"],
           ["assets", "Assets"],
+          ["webinars", "Webinars"],
         ] as const
       ).map(([key, label]) => (
         <Link
@@ -194,6 +197,19 @@ async function Import({ what }: { what: "agreements" | "assets" }) {
       ))}
     </nav>
   );
+  if (what === "webinars") {
+    const configured = streamConfigured();
+    const [{ data }, key] = await Promise.all([
+      supabase.from("suppliers").select("id, name, kind").neq("kind", "general").order("name"),
+      configured ? signingKey() : Promise.resolve(null),
+    ]);
+    return (
+      <>
+        {switcher}
+        <WebinarsImportPanel suppliers={data ?? []} configured={configured} previews={Boolean(key)} />
+      </>
+    );
+  }
   if (what === "assets") {
     const { data } = await supabase.from("asset_categories").select("id, slug, name").order("sort");
     return (
