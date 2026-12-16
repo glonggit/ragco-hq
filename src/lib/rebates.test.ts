@@ -71,6 +71,12 @@ describe("rebateFor: the agreements' own examples", () => {
     expect(rebateFor(apg, 600_000, { tierAmount: 300_000 }).rebate).toBeCloseTo(12_000);
     expect(rebateFor(apg, 600_000, { tierAmount: 400_000 }).rebate).toBeCloseTo(18_000);
   });
+  it("Texcel growth: rate set by growth dollars, paid on the growth only", () => {
+    const tx = program({ method: "growth_amount", tiers: [{ threshold: 500_000, rate: 0.015 }, { threshold: 750_000, rate: 0.03 }, { threshold: 1_000_000, rate: 0.05 }] });
+    expect(rebateFor(tx, 10_374_776, { baseline: 9_574_776 }).rebate).toBeCloseTo(800_000 * 0.03);
+    expect(rebateFor(tx, 9_974_776, { baseline: 9_574_776 }).rebate).toBe(0);
+    expect(rebateFor(tx, 9_000_000, { baseline: 9_574_776 }).rebate).toBe(0);
+  });
   it("Tompkins: flat 7%", () => expect(rebateFor(program({ method: "flat", tiers: [{ threshold: 0, rate: 0.07 }] }), 100_000).rebate).toBeCloseTo(7_000));
 });
 

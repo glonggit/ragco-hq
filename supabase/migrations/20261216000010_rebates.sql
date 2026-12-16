@@ -15,7 +15,8 @@ create type public.rebate_method as enum (
   'tiers_all',       -- the rate of the highest tier reached, on all purchases
   'tiers_marginal',  -- each tier's rate on the dollars within its band only
   'growth_rate_all', -- rate set by growth over the baseline, paid on all purchases
-  'growth_dollars',  -- rate (set by growth) paid on the growth dollars only
+  'growth_dollars',  -- rate (set by growth %) paid on the growth dollars only
+  'growth_amount',   -- rate set by the dollar amount of growth, paid on the growth dollars only
   'reported'         -- the rebate as the supplier states it in their report
 );
 create type public.rebate_basis as enum ('group', 'member');
@@ -48,8 +49,9 @@ create table public.rebate_programs (
 );
 create index on public.rebate_programs(supplier_id) where deleted_at is null;
 
--- For growth methods the threshold is growth as a fraction (0.15 = 15%,
--- negative allowed for "any"); otherwise it is dollars.
+-- For growth_rate_all and growth_dollars the threshold is growth as a fraction
+-- (0.15 = 15%, negative allowed for "any"); for growth_amount it is dollars of
+-- growth; otherwise it is dollars of purchases.
 create table public.rebate_tiers (
   id uuid primary key default gen_random_uuid(),
   program_id uuid not null references public.rebate_programs(id) on delete cascade,

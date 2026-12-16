@@ -2,7 +2,7 @@
 // given a program, its tiers and the purchases that count, work out where the
 // group (or each member) stands now and at the current buying pace.
 
-export type RebateMethod = "flat" | "tiers_all" | "tiers_marginal" | "growth_rate_all" | "growth_dollars" | "reported";
+export type RebateMethod = "flat" | "tiers_all" | "tiers_marginal" | "growth_rate_all" | "growth_dollars" | "growth_amount" | "reported";
 export type RebateBasis = "group" | "member";
 
 export type RebateProgram = {
@@ -114,6 +114,13 @@ export function rebateFor(
         rebate += Math.max(0, Math.min(amount, top) - t.threshold) * t.rate;
       });
       return { rate: amount ? rebate / amount : 0, rebate };
+    }
+    case "growth_amount": {
+      // Texcel: the amount of growth decides the rate, paid on the growth only.
+      const growth = amount - (opts.baseline ?? 0);
+      if (!opts.baseline || growth <= 0) return { rate: 0, rebate: 0 };
+      const rate = tierFor(tiers, growth)?.rate ?? 0;
+      return { rate, rebate: growth * rate };
     }
     case "growth_rate_all":
     case "growth_dollars": {
