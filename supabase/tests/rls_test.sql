@@ -503,6 +503,82 @@ create temp table server_read as select public.get_private_setting('k') as v;
 reset role;
 select t.ok((select v from server_read) = 'v', 'the server stores and reads its settings');
 
+-- Rebates (migration 10)
+select t.login('geoff@ragco.com'); set role authenticated;
+select t.lives($$insert into public.rebate_programs(supplier_id, name, period_start, period_end, method, status) values (t.id('dixon'), 'Dixon couplings 2026', '2026-01-01', '2026-12-31', 'tiers_all', 'confirmed')$$, 'admin adds a rebate program');
+select t.lives($$insert into public.rebate_programs(supplier_id, name, period_start, period_end, method) values (t.id('proco'), 'Proco draft', '2026-01-01', '2026-12-31', 'tiers_all')$$, 'admin adds a draft program');
+select t.lives($$insert into public.rebate_tiers(program_id, threshold, rate) select id, 2435000, 0.01 from public.rebate_programs where name = 'Dixon couplings 2026'$$, 'admin adds a tier');
+select t.lives($$insert into public.supplier_reports(supplier_id, title, covers_start, covers_end) values (t.id('dixon'), 'Dixon Q2', '2026-01-01', '2026-06-30')$$, 'admin adds a report');
+reset role;
+insert into t.ids select 'rep_q2', id from public.supplier_reports where title = 'Dixon Q2';
+select t.login('geoff@ragco.com'); set role authenticated;
+select t.lives($$insert into public.purchases(report_id, supplier_id, company_id, period_start, period_end, amount) values
+  (t.id('rep_q2'), t.id('proco'), t.id('acadiana'), '2026-01-01', '2026-06-30', 1000),
+  (t.id('rep_q2'), t.id('dixon'), t.id('bluewater'), '2026-01-01', '2026-06-30', 3000)$$, 'admin loads purchases');
+select t.ok((select count(*) from public.purchases where supplier_id = t.id('dixon')) = 2, 'purchases always take the report''s supplier');
+reset role;
+
+select t.login('ca@acadiana.test'); set role authenticated;
+select t.ok((select count(*) from public.purchases) = 0, 'members see nothing from an unpublished report');
+select t.ok((select count(*) from public.rebate_group_totals('2026-01-01', '2026-12-31')) = 0, 'no group totals before publishing');
+select t.throws($$select public.publish_supplier_report(t.id('rep_q2'))$$, 'members cannot publish');
+select t.throws($$insert into public.supplier_reports(supplier_id, title, covers_start, covers_end) values (t.id('dixon'), 'x', '2026-01-01', '2026-01-31')$$, 'members cannot add reports');
+reset role;
+
+select t.login('geoff@ragco.com'); set role authenticated;
+select t.lives($$select public.publish_supplier_report(t.id('rep_q2'))$$, 'admin publishes a report');
+reset role;
+
+select t.login('ca@acadiana.test'); set role authenticated;
+select t.ok((select count(*) from public.purchases) = 1, 'company admin sees only their company''s purchases');
+select t.ok((select sum(amount) from public.rebate_group_totals('2026-01-01', '2026-12-31')) = 4000, 'and the group total');
+select t.ok((select count(*) from public.rebate_programs) = 1, 'members see confirmed programs only');
+select t.ok((select count(*) from public.rebate_tiers) = 1, 'and their tiers');
+select t.ok((select count(*) from public.supplier_reports) = 0, 'members do not see the report list');
+select t.throws($$insert into public.purchases(report_id, company_id, period_start, period_end, amount) values (t.id('rep_q2'), t.id('acadiana'), '2026-01-01', '2026-01-31', 99999)$$, 'members cannot add purchases');
+update public.purchases set amount = 1;
+select t.ok((select amount from public.purchases limit 1) = 1000, 'members cannot change purchases');
+reset role;
+
+select t.login('mu2@bluewater.test'); set role authenticated;
+select t.ok((select count(*) from public.purchases) = 0, 'member users without rebate access see no purchases');
+select t.ok((select count(*) from public.rebate_group_totals('2026-01-01', '2026-12-31')) = 0, 'or group totals');
+select t.ok((select count(*) from public.rebate_programs) = 0, 'or programs');
+reset role;
+select t.login('rep@dixon.test'); set role authenticated;
+select t.ok((select count(*) from public.purchases) = 0, 'suppliers see no purchases');
+select t.ok((select count(*) from public.rebate_group_totals('2026-01-01', '2026-12-31')) = 0, 'suppliers see no group totals');
+select t.ok((select count(*) from public.supplier_customer_names) = 0, 'suppliers see no name matches');
+reset role;
+select t.login('mu@acadiana.test'); set role authenticated;
+select t.ok((select count(*) from public.purchases) = 0, 'removed users see no purchases');
+reset role;
+
+-- A newer report replaces the older one for the months both cover.
+select t.login('geoff@ragco.com'); set role authenticated;
+select t.lives($$insert into public.supplier_reports(supplier_id, title, covers_start, covers_end) values (t.id('dixon'), 'Dixon Q3 YTD', '2026-01-01', '2026-09-30')$$, 'admin adds a newer report');
+reset role;
+insert into t.ids select 'rep_q3', id from public.supplier_reports where title = 'Dixon Q3 YTD';
+update public.supplier_reports set published_at = now() - interval '1 day' where id = t.id('rep_q2');
+select t.login('geoff@ragco.com'); set role authenticated;
+select t.lives($$insert into public.purchases(report_id, company_id, period_start, period_end, amount) values
+  (t.id('rep_q3'), t.id('acadiana'), '2026-01-01', '2026-09-30', 1500),
+  (t.id('rep_q3'), t.id('bluewater'), '2026-01-01', '2026-09-30', 4500)$$, 'admin loads the newer report');
+select t.lives($$select public.publish_supplier_report(t.id('rep_q3'))$$, 'admin publishes it');
+select t.ok((select sum(amount) from public.effective_purchases) = 6000, 'only the newer report counts where they overlap');
+reset role;
+select t.login('ca@acadiana.test'); set role authenticated;
+select t.ok((select sum(amount) from public.rebate_group_totals('2026-01-01', '2026-12-31')) = 6000, 'group totals use the newer report');
+select t.ok((select sum(amount) from public.effective_purchases) = 1500, 'company sees its own figure from the newer report');
+reset role;
+select t.login('geoff@ragco.com'); set role authenticated;
+select t.lives($$select public.publish_supplier_report(t.id('rep_q3'), false)$$, 'admin unpublishes a report');
+select t.ok((select sum(amount) from public.effective_purchases) = 4000, 'the older report counts again');
+select t.lives($$insert into public.supplier_customer_names(supplier_id, source_name, company_id) values (t.id('dixon'), '1570-bluewater rubber & gasket', t.id('bluewater'))$$, 'admin remembers a name match');
+select t.throws($$insert into public.supplier_customer_names(supplier_id, source_name, is_member) values (t.id('dixon'), 'x', true)$$, 'a member match needs a company');
+select t.lives($$insert into public.supplier_customer_names(supplier_id, source_name, is_member) values (t.id('dixon'), 'singer group', false)$$, 'admin marks a non-member account');
+reset role;
+
 -- ---------------------------------------------------------------------------
 -- Report
 -- ---------------------------------------------------------------------------
