@@ -5,7 +5,17 @@ import { FormMessage } from "@/components/brand";
 import type { AssetCategory } from "@/lib/types";
 import { prepareAsset, publishAsset, removeAsset, updateAsset } from "./actions";
 
-export function UploadAssetForm({ categories, defaultCategoryId }: { categories: AssetCategory[]; defaultCategoryId?: string }) {
+export function UploadAssetForm({
+  categories,
+  defaultCategoryId,
+  defaultCollection,
+  collections = [],
+}: {
+  categories: AssetCategory[];
+  defaultCategoryId?: string;
+  defaultCollection?: string;
+  collections?: string[];
+}) {
   const [open, setOpen] = useState(false);
   if (!open)
     return (
@@ -33,6 +43,23 @@ export function UploadAssetForm({ categories, defaultCategoryId }: { categories:
           </div>
         </div>
         <div>
+          <label className="label" htmlFor="asset-group">Group (optional)</label>
+          <input
+            className="field"
+            id="asset-group"
+            name="collection"
+            maxLength={200}
+            defaultValue={defaultCollection}
+            list="asset-groups"
+            placeholder="e.g. 2027 Marketing Conference"
+          />
+          <datalist id="asset-groups">
+            {collections.map((c) => (
+              <option key={c} value={c} />
+            ))}
+          </datalist>
+        </div>
+        <div>
           <label className="label" htmlFor="asset-desc">Description (optional)</label>
           <textarea className="field" id="asset-desc" name="description" rows={2} maxLength={2000} />
         </div>
@@ -48,7 +75,7 @@ export function AssetControls({
   asset,
   categories,
 }: {
-  asset: { id: string; title: string; description: string | null; category_id: string };
+  asset: { id: string; title: string; description: string | null; category_id: string; collection: string | null };
   categories: AssetCategory[];
 }) {
   const [editing, setEditing] = useState(false);
@@ -86,6 +113,10 @@ export function AssetControls({
               <label className="label" htmlFor={`t-${asset.id}`}>Title</label>
               <input className="field" id={`t-${asset.id}`} name="title" defaultValue={asset.title} required maxLength={200} />
             </div>
+          </div>
+          <div>
+            <label className="label" htmlFor={`g-${asset.id}`}>Group</label>
+            <input className="field" id={`g-${asset.id}`} name="collection" defaultValue={asset.collection ?? ""} maxLength={200} />
           </div>
           <div>
             <label className="label" htmlFor={`d-${asset.id}`}>Description</label>

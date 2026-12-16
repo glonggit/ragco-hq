@@ -429,6 +429,40 @@ select t.ok((select category from public.documents where title = 'Catalog 2027')
 insert into public.documents(supplier_id, area, title, source_path) values (t.id('dixon'), 'pricing_agreements', 'Imported', 'X/Dixon/Dixon Coupling Agreement 2026.pdf');
 select t.ok((select category from public.documents where title = 'Imported') = 'agreement', 'imports without a category are sorted automatically');
 
+-- Assets import (migration 8)
+insert into t.ids select 'events', id from public.asset_categories where slug = 'events';
+select t.login('ca@acadiana.test'); set role authenticated;
+select t.lives($$insert into public.assets(category_id, title, file_name, collection, source_path) values (t.id('events'), 'Member photo', 'p.jpg', '2027 Conference', 'RAGCO/fake.jpg')$$, 'member uploads into a group');
+select t.ok((select source_path is null from public.assets where title = 'Member photo'), 'members cannot set an import source path');
+reset role;
+select t.login('geoff@ragco.com'); set role authenticated;
+select t.lives($$insert into public.assets(category_id, title, file_name, mime_type, collection, source_path, has_thumb) values (t.id('events'), 'IMG 1', 'IMG_1.jpg', 'image/jpeg', '2024 Marketing Conference', 'Event Image Galleries/2024 Marketing Conference/IMG_1.jpg', true)$$, 'admin imports an asset');
+reset role;
+insert into t.ids select 'img1', id from public.assets where title = 'IMG 1';
+select t.login('geoff@ragco.com'); set role authenticated;
+select t.ok((select not has_thumb from public.assets where id = t.id('img1')), 'preview flag starts false');
+select t.throws($$insert into public.assets(category_id, title, file_name, source_path) values (t.id('events'), 'dup', 'IMG_1.jpg', 'Event Image Galleries/2024 Marketing Conference/IMG_1.jpg')$$, 'same Onehub file cannot be imported twice');
+select t.throws($$update public.assets set has_thumb = true where id = t.id('img1')$$, 'preview flag cannot be set by hand');
+select t.throws($$update public.assets set source_path = 'x' where id = t.id('img1')$$, 'import source cannot be changed');
+reset role;
+insert into storage.objects(bucket_id, name) select 'assets', storage_path from public.assets where id = t.id('img1');
+insert into storage.objects(bucket_id, name) select 'assets', storage_path || '.thumb.jpg' from public.assets where id = t.id('img1');
+select t.login('geoff@ragco.com'); set role authenticated;
+select t.lives($$select public.publish_asset(t.id('img1'))$$, 'admin publishes the imported photo');
+select t.ok((select has_thumb from public.assets where id = t.id('img1')), 'preview found on publish');
+select t.lives($$update public.assets set collection = '2024 Marketing Conference (Day 2)' where id = t.id('img1')$$, 'admin moves a file to another group');
+reset role;
+select t.login('mu2@bluewater.test'); set role authenticated;
+select t.ok((select files from public.asset_groups(t.id('events')) where collection = '2024 Marketing Conference (Day 2)') = 1, 'members see group counts');
+select t.ok((select cover_path from public.asset_groups(t.id('events')) where collection = '2024 Marketing Conference (Day 2)') like '%.thumb.jpg', 'group has a cover preview');
+select t.ok((select count(*) from public.asset_groups(t.id('events')) where collection = '2027 Conference') = 0, 'unfinished uploads are not counted');
+select t.ok((select coalesce(sum(files), 0) from public.asset_counts()) = (select count(*) from public.assets where status = 'ready'), 'category counts match what members see');
+reset role;
+select t.login('rep@dixon.test'); set role authenticated;
+select t.ok((select count(*) from public.asset_counts()) = 0, 'suppliers see no asset counts');
+select t.ok((select count(*) from public.asset_groups(t.id('events'))) = 0, 'suppliers see no asset groups');
+reset role;
+
 -- ---------------------------------------------------------------------------
 -- Report
 -- ---------------------------------------------------------------------------

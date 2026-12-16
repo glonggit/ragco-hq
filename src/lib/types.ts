@@ -90,6 +90,8 @@ export type Asset = {
   status: "pending" | "ready";
   uploaded_by: string;
   company_id: string | null;
+  collection: string | null;
+  has_thumb: boolean;
   created_at: string;
   updated_at: string;
 };

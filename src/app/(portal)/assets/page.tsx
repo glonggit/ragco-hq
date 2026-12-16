@@ -4,47 +4,102 @@ import { PageHero } from "@/components/page-hero";
 import { requireViewer } from "@/lib/auth";
 import { canEditAsset } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
-import { formatBytes, formatDate } from "@/lib/files";
-import type { Asset, AssetCategory } from "@/lib/types";
+import { formatBytes, formatDate, ASSETS_BUCKET } from "@/lib/files";
+import { signedViewUrls } from "@/lib/storage";
+import { isGallery } from "@/lib/assets-import";
+import type { Asset, AssetCategory, Viewer } from "@/lib/types";
 import { AssetControls, UploadAssetForm } from "./asset-forms";
 
 export const metadata: Metadata = { title: "Assets" };
 
-type AssetRow = Asset & { companies: { name: string } | null };
+type AssetRow = Asset & { storage_path: string; companies: { name: string } | null };
+type Group = { collection: string; files: number; cover_path: string | null; latest: string };
+
+const ASSET_COLUMNS =
+  "id, category_id, collection, title, description, file_name, mime_type, size_bytes, status, has_thumb, storage_path, uploaded_by, company_id, created_at, updated_at, companies(name)";
+
+/** Newest events first ("2026 Marketing Conference" before "2021 ..."), then A–Z. */
+function sortGroups(groups: Group[]) {
+  const year = (s: string) => Number(/^(\d{4})\b/.exec(s)?.[1] ?? 0);
+  return [...groups].sort((a, b) => year(b.collection) - year(a.collection) || a.collection.localeCompare(b.collection));
+}
+
+const assetsHref = (p: { category?: string; group?: string; list?: boolean }) => {
+  const q = new URLSearchParams();
+  if (p.category) q.set("category", p.category);
+  if (p.group) q.set("group", p.group);
+  if (p.list) q.set("view", "list");
+  const s = q.toString();
+  return s ? `/assets?${s}` : "/assets";
+};
 
 export default async function AssetsPage({ searchParams }: PageProps<"/assets">) {
   const viewer = await requireViewer(["group_admin", "company_admin", "member_user"]);
   const params = await searchParams;
   const categorySlug = typeof params.category === "string" ? params.category : null;
+  const group = typeof params.group === "string" && params.group ? params.group : null;
+  const listView = params.view === "list";
   const q = typeof params.q === "string" ? params.q.trim() : "";
 
   const supabase = await createClient();
-  const { data: categoryData } = await supabase.from("asset_categories").select("id, slug, name, description, sort").order("sort");
+  const [{ data: categoryData }, { data: countData }] = await Promise.all([
+    supabase.from("asset_categories").select("id, slug, name, description, sort").order("sort"),
+    supabase.rpc("asset_counts"),
+  ]);
   const categories = (categoryData ?? []) as AssetCategory[];
   const current = categories.find((c) => c.slug === categorySlug) ?? null;
+  const counts = new Map<string, number>(((countData ?? []) as { category_id: string; files: number }[]).map((r) => [r.category_id, Number(r.files)]));
+  const total = [...counts.values()].reduce((a, b) => a + b, 0);
+  const byId = new Map(categories.map((c) => [c.id, c]));
 
-  const { data: countRows } = await supabase.from("assets").select("category_id").eq("status", "ready").is("deleted_at", null);
-  const counts = new Map<string, number>();
-  for (const r of countRows ?? []) counts.set(r.category_id, (counts.get(r.category_id) ?? 0) + 1);
-
-  let query = supabase
-    .from("assets")
-    .select("id, category_id, title, description, file_name, mime_type, size_bytes, status, uploaded_by, company_id, created_at, updated_at, companies(name)")
-    .is("deleted_at", null)
-    .order("created_at", { ascending: false })
-    .limit(200);
-  if (current) query = query.eq("category_id", current.id);
-  if (q) query = query.or(`title.ilike.%${q.replace(/[%,()]/g, " ")}%,description.ilike.%${q.replace(/[%,()]/g, " ")}%`);
+  // What to show: search results, one group, a category's groups, or recent files.
+  let groups: Group[] = [];
+  let query = supabase.from("assets").select(ASSET_COLUMNS).is("deleted_at", null);
+  let heading: string;
+  if (q) {
+    const term = q.replace(/[%,()]/g, " ");
+    query = query.or(`title.ilike.%${term}%,description.ilike.%${term}%,collection.ilike.%${term}%`).order("created_at", { ascending: false }).limit(200);
+    if (current) query = query.eq("category_id", current.id);
+    heading = `Results for “${q}”`;
+  } else if (current && group) {
+    query = query.eq("category_id", current.id).eq("collection", group).order("file_name").limit(1000);
+    heading = group;
+  } else if (current) {
+    const { data } = await supabase.rpc("asset_groups", { p_category_id: current.id });
+    groups = sortGroups(((data ?? []) as Group[]).map((g) => ({ ...g, files: Number(g.files) })));
+    query = query.eq("category_id", current.id).is("collection", null).order("created_at", { ascending: false }).limit(200);
+    heading = groups.length ? "Other files" : current.name;
+  } else {
+    query = query.order("created_at", { ascending: false }).limit(50);
+    heading = "Recently added";
+  }
   const { data: assetData } = await query;
   const assets = (assetData ?? []) as unknown as AssetRow[];
-  const byId = new Map(categories.map((c) => [c.id, c]));
+
+  // Preview images: only after the queries above (which apply each reader's access) returned them.
+  const thumbPaths = [
+    ...assets.filter((a) => a.has_thumb && a.status === "ready").map((a) => `${a.storage_path}.thumb.jpg`),
+    ...groups.flatMap((g) => (g.cover_path ? [g.cover_path] : [])),
+  ];
+  const thumbs = await signedViewUrls(ASSETS_BUCKET, thumbPaths);
+  const thumbFor = (a: AssetRow) => (a.has_thumb ? thumbs.get(`${a.storage_path}.thumb.jpg`) : undefined);
+
+  const gallery = Boolean(current && group && !listView && isGallery(assets));
+  const collections = groups.map((g) => g.collection);
 
   return (
     <>
       <PageHero
         eyebrow="Ragco HQ"
         title={current ? `Assets: ${current.name}` : "Assets"}
-        actions={<UploadAssetForm categories={categories} defaultCategoryId={current?.id} />}
+        actions={
+          <UploadAssetForm
+            categories={categories}
+            defaultCategoryId={current?.id}
+            defaultCollection={group ?? undefined}
+            collections={collections}
+          />
+        }
       >
         Catalogs, spec sheets, marketing and brand files, product images and event photos. Any member can upload and
         share files here.
@@ -59,13 +114,13 @@ export default async function AssetsPage({ searchParams }: PageProps<"/assets">)
                 aria-current={!current ? "page" : undefined}
                 className={`flex justify-between rounded-lg px-3 py-2 font-semibold no-underline ${!current ? "bg-mist text-gray-900" : "text-gray-700"}`}
               >
-                All files <span className="text-muted">{countRows?.length ?? 0}</span>
+                All files <span className="text-muted">{total}</span>
               </Link>
             </li>
             {categories.map((c) => (
               <li key={c.id}>
                 <Link
-                  href={`/assets?category=${c.slug}`}
+                  href={assetsHref({ category: c.slug })}
                   aria-current={current?.id === c.id ? "page" : undefined}
                   className={`flex justify-between rounded-lg px-3 py-2 font-semibold no-underline ${current?.id === c.id ? "bg-mist text-gray-900" : "text-gray-700"}`}
                 >
@@ -74,11 +129,11 @@ export default async function AssetsPage({ searchParams }: PageProps<"/assets">)
               </li>
             ))}
           </ul>
-          <p className="mt-3 border-t border-line px-3 pt-3 text-xs text-muted">Webinars move to a video host in a later phase.</p>
+          <p className="mt-3 border-t border-line px-3 pt-3 text-xs text-muted">Webinar recordings are in Webinars.</p>
         </nav>
 
-        <section className="card min-w-0 flex-[999_1_600px] p-0">
-          <form className="flex flex-wrap items-end gap-3 px-6 pb-4 pt-5" role="search">
+        <div className="min-w-0 flex-[999_1_600px] space-y-6">
+          <form className="card flex flex-wrap items-end gap-3" role="search">
             {current ? <input type="hidden" name="category" value={current.slug} /> : null}
             <div className="min-w-56 flex-1">
               <label className="label" htmlFor="q">Search {current ? current.name.toLowerCase() : "all files"}</label>
@@ -86,37 +141,142 @@ export default async function AssetsPage({ searchParams }: PageProps<"/assets">)
             </div>
             <button className="btn-secondary">Search</button>
           </form>
-          {assets.length === 0 ? (
-            <p className="border-t border-line px-6 py-5 text-sm text-muted">{q ? `No files match “${q}”.` : "No files here yet."}</p>
-          ) : (
-            <ul className="divide-y divide-line border-t border-line">
-              {assets.map((a) => (
-                <li key={a.id} className="px-6 py-4">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="font-semibold">
-                        {a.title}
-                        {a.status === "pending" ? <span className="pill ml-2 bg-amber-100 text-amber-900">Upload not finished</span> : null}
-                      </div>
-                      {a.description ? <p className="mt-0.5 text-sm text-muted">{a.description}</p> : null}
-                      <p className="mt-1 text-xs text-muted">
-                        {!current ? <>{byId.get(a.category_id)?.name} · </> : null}
-                        {a.file_name} · {formatBytes(a.size_bytes)} · shared by {a.companies?.name ?? "Ragco"} · {formatDate(a.created_at)}
-                      </p>
-                    </div>
-                    {a.status === "ready" ? (
-                      <a className="btn-secondary btn-sm" href={`/api/files/asset/${a.id}`}>Download</a>
-                    ) : null}
-                  </div>
-                  {canEditAsset(viewer, a) ? (
-                    <AssetControls asset={{ id: a.id, title: a.title, description: a.description, category_id: a.category_id }} categories={categories} />
-                  ) : null}
-                </li>
-              ))}
-            </ul>
+
+          {current && group && !q ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+              <Link href={assetsHref({ category: current.slug })}>← All {current.name.toLowerCase()}</Link>
+              {isGallery(assets) ? (
+                <Link href={assetsHref({ category: current.slug, group, list: !listView })} className="font-semibold">
+                  {listView ? "Show as photos" : "Show as a list (to edit or remove)"}
+                </Link>
+              ) : null}
+            </div>
+          ) : null}
+
+          {groups.length > 0 && !q ? (
+            <section aria-label={`${current?.name} groups`}>
+              <ul className="grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-4">
+                {groups.map((g) => (
+                  <li key={g.collection}>
+                    <Link
+                      href={assetsHref({ category: current!.slug, group: g.collection })}
+                      className="card block h-full overflow-hidden p-0 no-underline hover:ring-2 hover:ring-sky"
+                    >
+                      <span className="block aspect-[4/3] bg-mist">
+                        {g.cover_path && thumbs.get(g.cover_path) ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={thumbs.get(g.cover_path)} alt="" loading="lazy" className="h-full w-full object-cover" />
+                        ) : (
+                          <span className="flex h-full items-center justify-center font-display text-3xl font-extrabold text-[#c9d7ea]">
+                            {g.collection.slice(0, 1)}
+                          </span>
+                        )}
+                      </span>
+                      <span className="block px-4 py-3">
+                        <span className="block font-semibold text-gray-900">{g.collection}</span>
+                        <span className="text-xs text-muted">
+                          {g.files} file{g.files === 1 ? "" : "s"}
+                        </span>
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
+          {groups.length > 0 && assets.length === 0 && !q ? null : (
+            <section className="card p-0">
+              <h2 className="px-6 pb-3 pt-5 font-display text-lg font-extrabold">
+                {heading}
+                {current && group ? <span className="ml-2 text-sm font-normal text-muted">{assets.length} files</span> : null}
+              </h2>
+              {assets.length === 0 ? (
+                <p className="border-t border-line px-6 py-5 text-sm text-muted">{q ? `No files match “${q}”.` : "No files here yet."}</p>
+              ) : gallery ? (
+                <ul className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-2 border-t border-line p-4">
+                  {assets.map((a) => (
+                    <li key={a.id}>
+                      <a
+                        href={`/api/files/asset/${a.id}?view=1`}
+                        target="_blank"
+                        rel="noreferrer"
+                        title={a.title}
+                        className="block aspect-square overflow-hidden rounded-lg bg-mist"
+                      >
+                        {thumbFor(a) ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={thumbFor(a)} alt={a.title} loading="lazy" className="h-full w-full object-cover" />
+                        ) : (
+                          <span className="flex h-full items-center justify-center p-2 text-center text-xs text-muted">{a.file_name}</span>
+                        )}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <AssetList assets={assets} viewer={viewer} categories={categories} showCategory={!current} showGroup={!group} byId={byId} thumbFor={thumbFor} />
+              )}
+            </section>
           )}
-        </section>
+        </div>
       </div>
     </>
+  );
+}
+
+function AssetList({
+  assets,
+  viewer,
+  categories,
+  showCategory,
+  showGroup,
+  byId,
+  thumbFor,
+}: {
+  assets: AssetRow[];
+  viewer: Viewer;
+  categories: AssetCategory[];
+  showCategory: boolean;
+  showGroup: boolean;
+  byId: Map<string, AssetCategory>;
+  thumbFor: (a: AssetRow) => string | undefined;
+}) {
+  return (
+    <ul className="divide-y divide-line border-t border-line">
+      {assets.map((a) => (
+        <li key={a.id} className="px-6 py-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex min-w-0 gap-3">
+              {thumbFor(a) ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={thumbFor(a)} alt="" loading="lazy" className="h-12 w-12 shrink-0 rounded-md object-cover" />
+              ) : null}
+              <div className="min-w-0">
+                <div className="font-semibold">
+                  {a.title}
+                  {a.status === "pending" ? <span className="pill ml-2 bg-amber-100 text-amber-900">Upload not finished</span> : null}
+                </div>
+                {a.description ? <p className="mt-0.5 text-sm text-muted">{a.description}</p> : null}
+                <p className="mt-1 text-xs text-muted">
+                  {showCategory ? <>{byId.get(a.category_id)?.name} · </> : null}
+                  {showGroup && a.collection ? <>{a.collection} · </> : null}
+                  {a.file_name} · {formatBytes(a.size_bytes)} · shared by {a.companies?.name ?? "Ragco"} · {formatDate(a.created_at)}
+                </p>
+              </div>
+            </div>
+            {a.status === "ready" ? (
+              <a className="btn-secondary btn-sm" href={`/api/files/asset/${a.id}`}>Download</a>
+            ) : null}
+          </div>
+          {canEditAsset(viewer, a) ? (
+            <AssetControls
+              asset={{ id: a.id, title: a.title, description: a.description, category_id: a.category_id, collection: a.collection }}
+              categories={categories}
+            />
+          ) : null}
+        </li>
+      ))}
+    </ul>
   );
 }

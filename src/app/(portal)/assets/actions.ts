@@ -16,6 +16,7 @@ function friendly(message: string | undefined) {
 
 const newAsset = z.object({
   category_id: z.string().uuid("Choose a category."),
+  collection: z.string().trim().max(200).optional(),
   title: z.string().trim().min(1, "Give the file a title.").max(200),
   description: z.string().trim().max(2000).optional(),
   file_name: z.string().trim().min(1).max(200),
@@ -35,6 +36,7 @@ export async function prepareAsset(formData: FormData): Promise<PrepareResult> {
     .from("assets")
     .insert({
       category_id: input.category_id,
+      collection: input.collection || null,
       title: input.title,
       description: input.description || null,
       file_name: input.file_name,
@@ -64,6 +66,7 @@ export async function publishAsset(id: string): Promise<ActionResult> {
 const details = z.object({
   asset_id: z.string().uuid(),
   category_id: z.string().uuid(),
+  collection: z.string().trim().max(200).optional(),
   title: z.string().trim().min(1, "Give the file a title.").max(200),
   description: z.string().trim().max(2000).optional(),
 });
@@ -74,7 +77,12 @@ export async function updateAsset(_prev: ActionResult | null, formData: FormData
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("assets")
-    .update({ category_id: parsed.data.category_id, title: parsed.data.title, description: parsed.data.description || null })
+    .update({
+      category_id: parsed.data.category_id,
+      collection: parsed.data.collection || null,
+      title: parsed.data.title,
+      description: parsed.data.description || null,
+    })
     .eq("id", parsed.data.asset_id)
     .select("id");
   if (error) return { ok: false, error: friendly(error.message) };
@@ -89,4 +97,81 @@ export async function removeAsset(formData: FormData): Promise<void> {
   const { error } = await supabase.rpc("remove_asset", { p_asset_id: id });
   if (error) throw new Error(friendly(error.message));
   refresh();
+}
+
+// ---------------------------------------------------------------------------
+// Onehub Assets import (Admin → Import). Ragco admins only; RLS agrees.
+// ---------------------------------------------------------------------------
+const importAsset = z.object({
+  category_id: z.string().uuid(),
+  collection: z.string().trim().max(200).optional(),
+  source_path: z.string().trim().min(1).max(500),
+  title: z.string().trim().min(1).max(200),
+  file_name: z.string().trim().min(1).max(200),
+  file_size: z.coerce.number().int().positive().max(MAX_UPLOAD_BYTES),
+  file_type: z.string().max(200).optional(),
+  with_thumb: z.enum(["true", "false"]).optional(),
+});
+
+export type AssetImportPrepared =
+  | { ok: false; error: string }
+  | { ok: true; skipped: true }
+  | {
+      ok: true;
+      skipped?: false;
+      assetId: string;
+      upload: { path: string; token: string };
+      thumb: { path: string; token: string } | null;
+    };
+
+/**
+ * Step 1 for one imported file: create (or reuse) the asset entry and return
+ * signed upload slots for the file and, for photos, its preview image.
+ * Skips files already imported from the same Onehub path.
+ */
+export async function prepareAssetImport(formData: FormData): Promise<AssetImportPrepared> {
+  const viewer = await getViewer();
+  if (viewer?.role !== "group_admin") return { ok: false, error: "Only Ragco admins can import." };
+  const parsed = importAsset.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
+  const input = parsed.data;
+
+  const supabase = await createClient();
+  const { data: existing } = await supabase
+    .from("assets")
+    .select("id, status, storage_path")
+    .eq("source_path", input.source_path)
+    .is("deleted_at", null)
+    .maybeSingle();
+  if (existing?.status === "ready") return { ok: true, skipped: true };
+
+  let asset = existing as { id: string; storage_path: string } | null;
+  if (!asset) {
+    const { data, error } = await supabase
+      .from("assets")
+      .insert({
+        category_id: input.category_id,
+        collection: input.collection || null,
+        source_path: input.source_path,
+        title: input.title,
+        file_name: input.file_name,
+        size_bytes: input.file_size,
+        mime_type: input.file_type || null,
+        storage_path: "assigned-by-database",
+      })
+      .select("id, storage_path")
+      .single();
+    if (error || !data) return { ok: false, error: friendly(error?.message) };
+    asset = data;
+  }
+
+  try {
+    // upsert: a retry after a half-finished upload replaces the partial file.
+    const upload = await signedUploadFor(ASSETS_BUCKET, asset.storage_path, { upsert: true });
+    const thumb =
+      input.with_thumb === "true" ? await signedUploadFor(ASSETS_BUCKET, `${asset.storage_path}.thumb.jpg`, { upsert: true }) : null;
+    return { ok: true, assetId: asset.id, upload, thumb };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Could not prepare the upload." };
+  }
 }

@@ -10,6 +10,7 @@ import { formatDate } from "@/lib/files";
 import type { AppRole, Profile } from "@/lib/types";
 import { markAlertsRead } from "./actions";
 import { ImportPanel } from "./import-panel";
+import { AssetsImportPanel } from "./assets-import-panel";
 
 export const metadata: Metadata = { title: "Admin" };
 
@@ -55,7 +56,7 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
       {tab === "invite" && <Invite />}
       {tab === "companies" && <Companies />}
       {tab === "activity" && <Activity />}
-      {tab === "import" && <Import />}
+      {tab === "import" && <Import what={params.what === "assets" ? "assets" : "agreements"} />}
     </>
   );
 }
@@ -172,10 +173,43 @@ async function Invite() {
   );
 }
 
-async function Import() {
+async function Import({ what }: { what: "agreements" | "assets" }) {
   const supabase = await createClient();
+  const switcher = (
+    <nav aria-label="What to import" className="flex flex-wrap gap-2 text-sm">
+      {(
+        [
+          ["agreements", "Pricing agreements"],
+          ["assets", "Assets"],
+        ] as const
+      ).map(([key, label]) => (
+        <Link
+          key={key}
+          href={`/admin?tab=import&what=${key}`}
+          aria-current={what === key ? "page" : undefined}
+          className={`rounded-full border px-3 py-1 font-semibold no-underline ${what === key ? "border-ragco-blue bg-ragco-blue text-white hover:text-white" : "border-line bg-white text-gray-800"}`}
+        >
+          {label}
+        </Link>
+      ))}
+    </nav>
+  );
+  if (what === "assets") {
+    const { data } = await supabase.from("asset_categories").select("id, slug, name").order("sort");
+    return (
+      <>
+        {switcher}
+        <AssetsImportPanel categories={data ?? []} />
+      </>
+    );
+  }
   const { data } = await supabase.from("suppliers").select("id, name, slug, kind").order("name");
-  return <ImportPanel suppliers={data ?? []} />;
+  return (
+    <>
+      {switcher}
+      <ImportPanel suppliers={data ?? []} />
+    </>
+  );
 }
 
 async function Companies() {

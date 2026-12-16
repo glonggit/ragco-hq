@@ -128,6 +128,9 @@ const MIME: Record<string, string> = {
   jpeg: "image/jpeg",
   png: "image/png",
   gif: "image/gif",
+  webp: "image/webp",
+  eps: "application/postscript",
+  ai: "application/postscript",
   mp4: "video/mp4",
   zip: "application/zip",
 };
