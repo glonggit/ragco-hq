@@ -13,6 +13,7 @@ const program = (p: Partial<RebateProgram>): RebateProgram => ({
   tierLines: null,
   minShareOfPrior: null,
   baselineAmount: null,
+  paidTo: "ragco",
   tiers: [],
   ...p,
 });
@@ -139,6 +140,18 @@ describe("computeProgram", () => {
     expect(r.members.get("a")!.rebateProjected).toBeCloseTo(4_800);
     expect(r.members.get("b")!.rebateProjected).toBe(0);
     expect(r.group.rebateProjected).toBeCloseTo(4_800);
+  });
+
+  it("uses the rebate the supplier reports (Kuriyama), member by member", () => {
+    const kuri = program({ method: "reported", periodEnd: "2026-12-31" });
+    const r = computeProgram(
+      kuri,
+      [{ ...line(null, 1_000_000, "2026-01-01", "2026-06-30"), reportedRebate: 10_000 }],
+      [{ ...line("a", 600_000, "2026-01-01", "2026-06-30"), reportedRebate: 7_000 }, { ...line("b", 400_000, "2026-01-01", "2026-06-30"), reportedRebate: 3_000 }],
+    );
+    expect(r.group.rebateNow).toBeCloseTo(10_000);
+    expect(r.group.rebateProjected).toBeCloseTo((10_000 * 365) / 181);
+    expect(r.members.get("a")!.rebateNow).toBeCloseTo(7_000);
   });
 
   it("with no data yet, everything is zero", () => {

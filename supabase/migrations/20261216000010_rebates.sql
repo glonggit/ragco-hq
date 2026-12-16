@@ -15,7 +15,8 @@ create type public.rebate_method as enum (
   'tiers_all',       -- the rate of the highest tier reached, on all purchases
   'tiers_marginal',  -- each tier's rate on the dollars within its band only
   'growth_rate_all', -- rate set by growth over the baseline, paid on all purchases
-  'growth_dollars'   -- rate (set by growth) paid on the growth dollars only
+  'growth_dollars',  -- rate (set by growth) paid on the growth dollars only
+  'reported'         -- the rebate as the supplier states it in their report
 );
 create type public.rebate_basis as enum ('group', 'member');
 
@@ -35,6 +36,8 @@ create table public.rebate_programs (
   min_share_of_prior numeric check (min_share_of_prior is null or min_share_of_prior between 0 and 2),
   -- Growth and minimum compare against this, when set; else last year's reports.
   baseline_amount numeric check (baseline_amount is null or baseline_amount >= 0),
+  -- Who the supplier pays: Ragco (shared out by Ragco) or each member directly.
+  paid_to text not null default 'ragco' check (paid_to in ('ragco', 'members')),
   status text not null default 'draft' check (status in ('draft', 'confirmed')),
   notes text check (char_length(notes) <= 2000),
   source_document_id uuid references public.documents(id) on delete set null,
@@ -83,6 +86,8 @@ create table public.purchases (
   period_start date not null,
   period_end date not null,
   amount numeric not null,
+  -- A rebate the supplier states for this line (Kuriyama, Midland), if any.
+  reported_rebate numeric,
   -- The customer name as the supplier wrote it.
   source_name text check (char_length(source_name) <= 300),
   check (period_end >= period_start)
@@ -147,16 +152,16 @@ $$;
 create or replace view public.effective_purchases
 with (security_invoker = true) as
 select p.id, p.report_id, p.supplier_id, p.company_id, p.product_line,
-       p.period_start, p.period_end, p.amount
+       p.period_start, p.period_end, p.amount, p.reported_rebate
   from public.purchases p
  where public.purchase_counts(p.report_id, p.period_start, p.period_end);
 
 -- Group totals per supplier, product line and period, for anyone who may see
 -- rebates. No company is named.
 create or replace function public.rebate_group_totals(p_from date, p_to date)
-returns table (supplier_id uuid, product_line text, period_start date, period_end date, amount numeric)
+returns table (supplier_id uuid, product_line text, period_start date, period_end date, amount numeric, reported_rebate numeric)
 language sql stable security definer set search_path = '' as $$
-  select p.supplier_id, p.product_line, p.period_start, p.period_end, sum(p.amount)
+  select p.supplier_id, p.product_line, p.period_start, p.period_end, sum(p.amount), sum(p.reported_rebate)
     from public.purchases p
    where coalesce(public.can_see_rebates(), false)
      and p.period_end >= p_from and p.period_start <= p_to

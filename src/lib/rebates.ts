@@ -2,7 +2,7 @@
 // given a program, its tiers and the purchases that count, work out where the
 // group (or each member) stands now and at the current buying pace.
 
-export type RebateMethod = "flat" | "tiers_all" | "tiers_marginal" | "growth_rate_all" | "growth_dollars";
+export type RebateMethod = "flat" | "tiers_all" | "tiers_marginal" | "growth_rate_all" | "growth_dollars" | "reported";
 export type RebateBasis = "group" | "member";
 
 export type RebateProgram = {
@@ -17,6 +17,8 @@ export type RebateProgram = {
   tierLines: string[] | null;
   minShareOfPrior: number | null;
   baselineAmount: number | null;
+  /** Who the supplier pays: Ragco, or each member directly (still tracked). */
+  paidTo: "ragco" | "members";
   tiers: { threshold: number; rate: number }[];
 };
 
@@ -27,6 +29,8 @@ export type PurchaseLine = {
   periodStart: string;
   periodEnd: string;
   amount: number;
+  /** A rebate the supplier states for this line, for "reported" programs. */
+  reportedRebate?: number | null;
 };
 
 export type Standing = {
@@ -93,6 +97,8 @@ export function rebateFor(
   const tiers = [...program.tiers].sort((a, b) => a.threshold - b.threshold);
   if (amount <= 0 || tiers.length === 0) return { rate: 0, rebate: 0 };
   switch (program.method) {
+    case "reported":
+      return { rate: 0, rebate: 0 }; // worked out from the report's own figures
     case "flat": {
       const rate = tiers[0].rate;
       return { rate, rebate: amount * rate };
@@ -161,8 +167,16 @@ function standing(
   const qualifies = program.minShareOfPrior == null || priorFull == null || projected >= program.minShareOfPrior * priorFull;
   const qualifiesNow = program.minShareOfPrior == null || priorSamePeriod == null || ytd >= program.minShareOfPrior * priorSamePeriod;
 
-  const now = rebateFor(program, ytd, { tierAmount: tierYtd ?? undefined, baseline: priorSamePeriod });
-  const proj = rebateFor(program, projected, { tierAmount: tierProjected, baseline: priorFull });
+  let now = rebateFor(program, ytd, { tierAmount: tierYtd ?? undefined, baseline: priorSamePeriod });
+  let proj = rebateFor(program, projected, { tierAmount: tierProjected, baseline: priorFull });
+  if (program.method === "reported") {
+    // The supplier's own figure, so far, and at the same pace for the year.
+    const reported = dataThrough
+      ? counted.reduce((n, l) => n + (l.reportedRebate ? (l.reportedRebate * amountWithin(l, from, through)) / (l.amount || 1) : 0), 0)
+      : 0;
+    now = { rate: ytd ? reported / ytd : 0, rebate: reported };
+    proj = { rate: now.rate, rebate: reported * pace };
+  }
 
   // Next tier: only meaningful for dollar tiers.
   let nextTier: Standing["nextTier"] = null;
@@ -212,7 +226,7 @@ export function computeProgram(program: RebateProgram, groupLines: PurchaseLine[
 
   const members = new Map<string, Standing & { share: number }>();
   for (const [companyId, lines] of byCompany) {
-    if (program.basis === "member") {
+    if (program.basis === "member" || program.method === "reported") {
       // Each member's own tiers and growth (e.g. Kuriyama hydraulics, Thermoid growth bonus).
       const own = standing({ ...program, baselineAmount: null }, lines, dataThrough, elapsed);
       members.set(companyId, { ...own, share: group.ytd ? own.ytd / group.ytd : 0 });
@@ -239,7 +253,7 @@ export function computeProgram(program: RebateProgram, groupLines: PurchaseLine[
     }
   }
   // For member programs, the group figures are the members' sums.
-  if (program.basis === "member" && members.size) {
+  if (program.basis === "member" && program.method !== "reported" && members.size) {
     const all = [...members.values()];
     group.rebateNow = all.reduce((n, m) => n + m.rebateNow, 0);
     group.rebateProjected = all.reduce((n, m) => n + m.rebateProjected, 0);
