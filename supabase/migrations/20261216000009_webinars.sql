@@ -74,6 +74,7 @@ create table private.settings (
   value text not null,
   updated_at timestamptz not null default now()
 );
+alter table private.settings enable row level security; -- no policies: only the server's functions read it
 revoke all on private.settings from public, anon, authenticated;
 
 create or replace function public.get_private_setting(p_key text) returns text
