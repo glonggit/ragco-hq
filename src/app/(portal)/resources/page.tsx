@@ -10,7 +10,7 @@ import { isGallery } from "@/lib/assets-import";
 import type { Asset, AssetCategory, Viewer } from "@/lib/types";
 import { AssetControls, UploadAssetForm } from "./asset-forms";
 
-export const metadata: Metadata = { title: "Assets" };
+export const metadata: Metadata = { title: "Resources" };
 
 type AssetRow = Asset & { storage_path: string; companies: { name: string } | null };
 type Group = { collection: string; files: number; cover_path: string | null; latest: string };
@@ -30,10 +30,10 @@ const assetsHref = (p: { category?: string; group?: string; list?: boolean }) =>
   if (p.group) q.set("group", p.group);
   if (p.list) q.set("view", "list");
   const s = q.toString();
-  return s ? `/assets?${s}` : "/assets";
+  return s ? `/resources?${s}` : "/resources";
 };
 
-export default async function AssetsPage({ searchParams }: PageProps<"/assets">) {
+export default async function ResourcesPage({ searchParams }: PageProps<"/resources">) {
   const viewer = await requireViewer(["group_admin", "company_admin", "member_user"]);
   const params = await searchParams;
   const categorySlug = typeof params.category === "string" ? params.category : null;
@@ -91,7 +91,7 @@ export default async function AssetsPage({ searchParams }: PageProps<"/assets">)
     <>
       <PageHero
         eyebrow="Ragco HQ"
-        title={current ? `Assets: ${current.name}` : "Assets"}
+        title={current ? `Resources: ${current.name}` : "Resources"}
         actions={
           <UploadAssetForm
             categories={categories}
@@ -110,7 +110,7 @@ export default async function AssetsPage({ searchParams }: PageProps<"/assets">)
           <ul className="space-y-1 text-sm">
             <li>
               <Link
-                href="/assets"
+                href="/resources"
                 aria-current={!current ? "page" : undefined}
                 className={`flex justify-between rounded-lg px-3 py-2 font-semibold no-underline ${!current ? "bg-mist text-gray-900" : "text-gray-700"}`}
               >

@@ -8,7 +8,7 @@ const base = { id: "u1", companyId: "c1", supplierId: null, supplierSlug: null, 
 
 describe("navFor", () => {
   it("gives group admins the admin area", () => {
-    expect(navFor({ ...base, role: "group_admin" }).map((n) => n.href)).toEqual(["/", "/pricing-agreements", "/assets", "/webinars", "/admin"]);
+    expect(navFor({ ...base, role: "group_admin" }).map((n) => n.href)).toEqual(["/", "/pricing-agreements", "/resources", "/webinars", "/admin"]);
   });
   it("gives company admins My Team", () => {
     expect(navFor({ ...base, role: "company_admin" }).map((n) => n.href)).toContain("/team");
@@ -16,7 +16,7 @@ describe("navFor", () => {
   it("hides Pricing Agreements from member users their admin has not allowed", () => {
     const hrefs = navFor({ ...base, role: "member_user", canSeeAgreements: false }).map((n) => n.href);
     expect(hrefs).not.toContain("/pricing-agreements");
-    expect(hrefs).toContain("/assets");
+    expect(hrefs).toContain("/resources");
   });
   it("gives supplier users only their own page", () => {
     expect(navFor({ ...base, role: "supplier_user", supplierSlug: "dixon" })).toEqual([
@@ -66,7 +66,7 @@ describe("invitableRoles and redirects", () => {
     expect(homePathFor({ role: "member_user", supplierSlug: null })).toBe("/");
   });
   it("only allows same-site redirects", () => {
-    expect(safeNextPath("/assets?category=brand")).toBe("/assets?category=brand");
+    expect(safeNextPath("/resources?category=brand")).toBe("/resources?category=brand");
     expect(safeNextPath("https://evil.example")).toBe("/");
     expect(safeNextPath("//evil.example")).toBe("/");
     expect(safeNextPath("/\\evil.example")).toBe("/");

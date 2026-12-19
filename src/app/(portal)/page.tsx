@@ -52,7 +52,7 @@ export default async function DashboardPage() {
       note: "documents across supplier folders",
       accent: "border-ragco-red",
     },
-    { href: "/assets", label: "Assets", value: `${assetsRes.count ?? 0}`, note: "shared files", accent: "border-ragco-blue" },
+    { href: "/resources", label: "Resources", value: `${assetsRes.count ?? 0}`, note: "shared files", accent: "border-ragco-blue" },
     viewer.role === "group_admin" && {
       href: "/admin",
       label: "Supplier changes",
@@ -113,7 +113,7 @@ export default async function DashboardPage() {
         ) : null}
 
         <section className="card flex-[1_1_420px]">
-          <h2 className="mb-3 font-display text-lg font-extrabold">New in Assets</h2>
+          <h2 className="mb-3 font-display text-lg font-extrabold">New in Resources</h2>
           {recentAssetsRes.data?.length ? (
             <ul className="space-y-3 text-sm">
               {recentAssetsRes.data.map((a) => (

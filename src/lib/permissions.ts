@@ -17,7 +17,7 @@ export function navFor(viewer: Pick<Viewer, "role" | "canSeeAgreements" | "suppl
       return [
         { href: "/", label: "Dashboard" },
         { href: "/pricing-agreements", label: "Pricing Agreements" },
-        { href: "/assets", label: "Assets" },
+        { href: "/resources", label: "Resources" },
         { href: "/webinars", label: "Webinars" },
         { href: "/admin", label: "Admin" },
       ];
@@ -25,7 +25,7 @@ export function navFor(viewer: Pick<Viewer, "role" | "canSeeAgreements" | "suppl
       return [
         { href: "/", label: "Dashboard" },
         { href: "/pricing-agreements", label: "Pricing Agreements" },
-        { href: "/assets", label: "Assets" },
+        { href: "/resources", label: "Resources" },
         { href: "/webinars", label: "Webinars" },
         { href: "/team", label: "My Team" },
       ];
@@ -33,7 +33,7 @@ export function navFor(viewer: Pick<Viewer, "role" | "canSeeAgreements" | "suppl
       return [
         { href: "/", label: "Dashboard" },
         ...(viewer.canSeeAgreements ? [{ href: "/pricing-agreements", label: "Pricing Agreements" }] : []),
-        { href: "/assets", label: "Assets" },
+        { href: "/resources", label: "Resources" },
         { href: "/webinars", label: "Webinars" },
       ];
     case "supplier_user":

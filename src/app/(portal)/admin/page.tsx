@@ -182,7 +182,7 @@ async function Import({ what }: { what: "agreements" | "assets" | "webinars" }) 
       {(
         [
           ["agreements", "Pricing agreements"],
-          ["assets", "Assets"],
+          ["assets", "Resources"],
           ["webinars", "Webinars"],
         ] as const
       ).map(([key, label]) => (

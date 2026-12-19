@@ -6,7 +6,7 @@ import { createClient } from "@/lib/supabase/browser";
 import { formatBytes } from "@/lib/files";
 import { isJunk, mimeFor, stripCommonRoot } from "@/lib/onehub-import";
 import { type ImportCategory, planAssetsImport, TOP_LEVEL } from "@/lib/assets-import";
-import { prepareAssetImport, publishAsset } from "../assets/actions";
+import { prepareAssetImport, publishAsset } from "../resources/actions";
 
 type Status = { state: "waiting" | "working" | "done" | "skipped" | "failed"; message?: string };
 
@@ -157,9 +157,9 @@ export function AssetsImportPanel({ categories }: { categories: ImportCategory[]
   return (
     <section className="card space-y-5">
       <div>
-        <h2 className="font-display text-xl font-extrabold">Import Assets from Onehub</h2>
+        <h2 className="font-display text-xl font-extrabold">Import Resources from Onehub</h2>
         <p className="mt-1 text-sm text-muted">
-          Brings the Onehub Assets workspace into Assets: each folder goes to a category, and its sub-folders (one per
+          Brings the Onehub Assets workspace into Resources: each folder goes to a category, and its sub-folders (one per
           event, product line or catalog set) become groups. Photos get previews for the galleries. Running it again
           skips files already imported, so it&apos;s safe to stop and start.
         </p>
@@ -179,7 +179,7 @@ export function AssetsImportPanel({ categories }: { categories: ImportCategory[]
           }}
           className={`rounded-2xl border-2 border-dashed p-10 text-center ${dragOver ? "border-ragco-blue bg-mist" : "border-[#c9d7ea]"}`}
         >
-          <p className="font-display text-lg font-extrabold">{reading ? "Reading files…" : "Drop the unzipped Assets folder here"}</p>
+          <p className="font-display text-lg font-extrabold">{reading ? "Reading files…" : "Drop the unzipped Onehub Assets folder here"}</p>
           <p className="mt-1 text-sm text-muted">
             The export is too big to open as a zip in the browser, so unzip it first and drop the folder. Nothing uploads
             until you review and click Import.
@@ -354,7 +354,7 @@ export function AssetsImportPanel({ categories }: { categories: ImportCategory[]
           {finished ? (
             <p role="status" className={`rounded-lg px-3 py-2 text-sm font-medium ${counts.failed ? "bg-amber-50 text-amber-900" : "bg-green-50 text-green-800"}`}>
               {counts.failed ? `Finished with ${counts.failed} failed. Open the folders above to see why, then click Retry.` : "All done."}{" "}
-              <Link href="/assets">Open Assets</Link>
+              <Link href="/resources">Open Resources</Link>
             </p>
           ) : null}
         </>

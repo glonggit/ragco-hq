@@ -49,7 +49,7 @@ export const FOLDER_CATEGORIES: Record<string, string> = {
 
 /** Folders that are not imported into Assets, with the reason shown. */
 export const SKIPPED_FOLDERS: Record<string, string> = {
-  webinars: "Webinars go to the Webinars section (video host), not Assets.",
+  webinars: "Webinars go to the Webinars section (video host), not Resources.",
 };
 
 /**
@@ -108,7 +108,7 @@ export function planAssetsImport(files: AssetSourceFile[], categories: ImportCat
     const folder = parts.length > 1 ? parts[0] : TOP_LEVEL;
     const fileName = parts.at(-1)!;
     const skip = VIDEO.test(fileName)
-      ? "Video (videos go to the Webinars section, not Assets)."
+      ? "Video (videos go to the Webinars section, not Resources)."
       : /\.zip$/i.test(fileName)
         ? "Zip bundle (its files are imported individually)."
         : null;
