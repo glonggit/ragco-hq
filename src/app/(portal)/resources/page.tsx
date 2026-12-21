@@ -49,8 +49,10 @@ export default async function ResourcesPage({ searchParams }: PageProps<"/resour
   const categories = (categoryData ?? []) as AssetCategory[];
   const current = categories.find((c) => c.slug === categorySlug) ?? null;
   const counts = new Map<string, number>(((countData ?? []) as { category_id: string; files: number }[]).map((r) => [r.category_id, Number(r.files)]));
-  const total = [...counts.values()].reduce((a, b) => a + b, 0);
   const byId = new Map(categories.map((c) => [c.id, c]));
+
+  // Resources opens on its folders: files show only inside a folder.
+  if (!current) return <FolderCards categories={categories} counts={counts} />;
 
   // What to show: search results, one group, a category's groups, or recent files.
   let groups: Group[] = [];
@@ -90,8 +92,8 @@ export default async function ResourcesPage({ searchParams }: PageProps<"/resour
   return (
     <>
       <PageHero
-        eyebrow="Ragco HQ"
-        title={current ? `Resources: ${current.name}` : "Resources"}
+        eyebrow="Resources"
+        title={current.name}
         actions={
           <UploadAssetForm
             categories={categories}
@@ -101,22 +103,15 @@ export default async function ResourcesPage({ searchParams }: PageProps<"/resour
           />
         }
       >
-        Catalogs, spec sheets, marketing and brand files, product images and event photos. Any member can upload and
-        share files here.
+        {current.description ?? "Files shared by Ragco and members."}
       </PageHero>
+      <div className="text-sm">
+        <Link href="/resources">← All folders</Link>
+      </div>
 
       <div className="flex flex-wrap items-start gap-6">
-        <nav aria-label="Asset categories" className="card flex-[1_1_220px] p-3">
+        <nav aria-label="Resource folders" className="card flex-[1_1_220px] p-3">
           <ul className="space-y-1 text-sm">
-            <li>
-              <Link
-                href="/resources"
-                aria-current={!current ? "page" : undefined}
-                className={`flex justify-between rounded-lg px-3 py-2 font-semibold no-underline ${!current ? "bg-mist text-gray-900" : "text-gray-700"}`}
-              >
-                All files <span className="text-muted">{total}</span>
-              </Link>
-            </li>
             {categories.map((c) => (
               <li key={c.id}>
                 <Link
@@ -134,9 +129,9 @@ export default async function ResourcesPage({ searchParams }: PageProps<"/resour
 
         <div className="min-w-0 flex-[999_1_600px] space-y-6">
           <form className="card flex flex-wrap items-end gap-3" role="search">
-            {current ? <input type="hidden" name="category" value={current.slug} /> : null}
+            <input type="hidden" name="category" value={current.slug} />
             <div className="min-w-56 flex-1">
-              <label className="label" htmlFor="q">Search {current ? current.name.toLowerCase() : "all files"}</label>
+              <label className="label" htmlFor="q">Search {current.name.toLowerCase()}</label>
               <input className="field" id="q" name="q" defaultValue={q} />
             </div>
             <button className="btn-secondary">Search</button>
@@ -278,5 +273,68 @@ function AssetList({
         </li>
       ))}
     </ul>
+  );
+}
+
+/** The Resources front page: one card per folder, with its description and file count. */
+async function FolderCards({ categories, counts }: { categories: AssetCategory[]; counts: Map<string, number> }) {
+  const supabase = await createClient();
+  // A recent photo from each folder as its cover, where it has one (access rules apply to this read).
+  const { data: withThumbs } = await supabase
+    .from("assets")
+    .select("category_id, storage_path")
+    .eq("has_thumb", true)
+    .eq("status", "ready")
+    .is("deleted_at", null)
+    .order("created_at", { ascending: false })
+    .limit(300);
+  const coverPath = new Map<string, string>();
+  for (const a of (withThumbs ?? []) as { category_id: string; storage_path: string }[]) {
+    if (!coverPath.has(a.category_id)) coverPath.set(a.category_id, `${a.storage_path}.thumb.jpg`);
+  }
+  const covers = await signedViewUrls(ASSETS_BUCKET, [...coverPath.values()]);
+
+  return (
+    <>
+      <PageHero eyebrow="Ragco HQ" title="Resources" actions={<UploadAssetForm categories={categories} />}>
+        Catalogs, spec sheets, marketing and brand files, product images and event photos. Choose a folder to see its
+        files. Any member can upload and share files here.
+      </PageHero>
+      <ul className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-5">
+        {categories.map((c) => {
+          const cover = coverPath.get(c.id) ? covers.get(coverPath.get(c.id)!) : undefined;
+          const n = counts.get(c.id) ?? 0;
+          return (
+            <li key={c.id}>
+              <Link
+                href={assetsHref({ category: c.slug })}
+                className="card flex h-full flex-col overflow-hidden p-0 no-underline hover:ring-2 hover:ring-sky"
+              >
+                <span className="block aspect-[16/9] bg-mist">
+                  {cover ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={cover} alt="" loading="lazy" className="h-full w-full object-cover" />
+                  ) : (
+                    <span className="flex h-full items-center justify-center bg-gradient-to-br from-navy to-ragco-blue font-display text-4xl font-black text-white/90">
+                      {c.name.slice(0, 1)}
+                    </span>
+                  )}
+                </span>
+                <span className="flex flex-1 flex-col px-5 py-4">
+                  <span className="font-display text-lg font-extrabold text-gray-900">{c.name}</span>
+                  {c.description ? <span className="mt-1 text-sm text-muted">{c.description}</span> : null}
+                  <span className="mt-auto pt-3 text-xs font-semibold text-ragco-blue">
+                    {n} file{n === 1 ? "" : "s"} →
+                  </span>
+                </span>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="text-sm text-muted">
+        Looking for a webinar recording? They&apos;re in <Link href="/webinars">Webinars</Link>.
+      </p>
+    </>
   );
 }
