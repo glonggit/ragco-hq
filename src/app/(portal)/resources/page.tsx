@@ -150,25 +150,25 @@ export default async function ResourcesPage({ searchParams }: PageProps<"/resour
 
           {groups.length > 0 && !q ? (
             <section aria-label={`${current?.name} groups`}>
-              <ul className="grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-4">
+              <ul className="grid auto-rows-fr grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                 {groups.map((g) => (
-                  <li key={g.collection}>
+                  <li key={g.collection} className="h-full">
                     <Link
                       href={assetsHref({ category: current!.slug, group: g.collection })}
                       className="card block h-full overflow-hidden p-0 no-underline hover:ring-2 hover:ring-sky"
                     >
-                      <span className="block aspect-[4/3] bg-mist">
+                      <span className="relative block h-40 overflow-hidden border-b border-line bg-mist">
                         {g.cover_path && thumbs.get(g.cover_path) ? (
                           // eslint-disable-next-line @next/next/no-img-element
-                          <img src={thumbs.get(g.cover_path)} alt="" loading="lazy" className="h-full w-full object-cover" />
+                          <img src={thumbs.get(g.cover_path)} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-contain p-2" />
                         ) : (
-                          <span className="flex h-full items-center justify-center font-display text-3xl font-extrabold text-[#c9d7ea]">
+                          <span className="absolute inset-0 flex items-center justify-center font-display text-3xl font-extrabold text-[#c9d7ea]">
                             {g.collection.slice(0, 1)}
                           </span>
                         )}
                       </span>
                       <span className="block px-4 py-3">
-                        <span className="block font-semibold text-gray-900">{g.collection}</span>
+                        <span className="block truncate font-semibold text-gray-900" title={g.collection}>{g.collection}</span>
                         <span className="text-xs text-muted">
                           {g.files} file{g.files === 1 ? "" : "s"}
                         </span>
@@ -197,13 +197,13 @@ export default async function ResourcesPage({ searchParams }: PageProps<"/resour
                         target="_blank"
                         rel="noreferrer"
                         title={a.title}
-                        className="block aspect-square overflow-hidden rounded-lg bg-mist"
+                        className="relative block h-40 overflow-hidden rounded-lg bg-mist"
                       >
                         {thumbFor(a) ? (
                           // eslint-disable-next-line @next/next/no-img-element
-                          <img src={thumbFor(a)} alt={a.title} loading="lazy" className="h-full w-full object-cover" />
+                          <img src={thumbFor(a)} alt={a.title} loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
                         ) : (
-                          <span className="flex h-full items-center justify-center p-2 text-center text-xs text-muted">{a.file_name}</span>
+                          <span className="absolute inset-0 flex items-center justify-center p-2 text-center text-xs text-muted">{a.file_name}</span>
                         )}
                       </a>
                     </li>
@@ -310,18 +310,19 @@ async function FolderCards({ categories, counts }: { categories: AssetCategory[]
                 href={assetsHref({ category: c.slug })}
                 className="card flex h-full flex-col overflow-hidden p-0 no-underline hover:ring-2 hover:ring-sky"
               >
-                <span className="block aspect-[16/9] shrink-0 bg-mist">
+                {/* Fixed-size preview box: the whole picture shows, and every card's text starts at the same line. */}
+                <span className="relative block h-44 shrink-0 overflow-hidden border-b border-line bg-mist">
                   {cover ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={cover} alt="" loading="lazy" className="h-full w-full object-cover object-top" />
+                    <img src={cover} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-contain p-3" />
                   ) : (
-                    <span className="flex h-full items-center justify-center bg-gradient-to-br from-navy to-ragco-blue font-display text-4xl font-black text-white/90">
+                    <span className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-navy to-ragco-blue font-display text-4xl font-black text-white/90">
                       {c.name.slice(0, 1)}
                     </span>
                   )}
                 </span>
                 <span className="flex flex-1 flex-col px-5 py-4">
-                  <span className="font-display text-lg font-extrabold text-gray-900">{c.name}</span>
+                  <span className="truncate font-display text-lg font-extrabold text-gray-900">{c.name}</span>
                   <span className="mt-1 line-clamp-3 min-h-[3.75rem] text-sm text-muted">{c.description ?? ""}</span>
                   <span className="mt-auto pt-3 text-xs font-semibold text-ragco-blue">
                     {n} file{n === 1 ? "" : "s"} →
