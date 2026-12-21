@@ -7,34 +7,15 @@ import { formatBytes } from "@/lib/files";
 import { isJunk, mimeFor, stripCommonRoot } from "@/lib/onehub-import";
 import { type ImportCategory, planAssetsImport, TOP_LEVEL } from "@/lib/assets-import";
 import { prepareAssetImport, publishAsset } from "../resources/actions";
+import { canPreview, makePreview } from "@/lib/previews";
+import { PreviewBackfill } from "./preview-backfill";
 
 type Status = { state: "waiting" | "working" | "done" | "skipped" | "failed"; message?: string };
 
 const FREE_LIMIT = 50 * 1024 * 1024;
 const PRO_LIMIT = 500 * 1024 * 1024;
 const PARALLEL = 3;
-const THUMB_SIZE = 480;
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-
-/** A small JPEG preview for the gallery, made in the browser (no server cost). */
-async function makeThumb(blob: Blob): Promise<Blob | null> {
-  try {
-    const bitmap = await createImageBitmap(blob);
-    const scale = Math.min(1, THUMB_SIZE / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return null;
-    ctx.fillStyle = "#fff"; // transparent PNGs get a white background
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    bitmap.close();
-    return await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/jpeg", 0.8));
-  } catch {
-    return null; // an image the browser can't read still imports, just without a preview
-  }
-}
 
 export function AssetsImportPanel({ categories }: { categories: ImportCategory[] }) {
   const [sources, setSources] = useState<Source[] | null>(null);
@@ -126,7 +107,7 @@ export function AssetsImportPanel({ categories }: { categories: ImportCategory[]
           fd.set("file_name", fileName);
           fd.set("file_size", String(f.size));
           fd.set("file_type", type);
-          fd.set("with_thumb", String(f.isImage));
+          fd.set("with_thumb", String(canPreview(fileName, type)));
           const prepared = await prepareAssetImport(fd);
           if (!prepared.ok) throw new Error(prepared.error);
           if (prepared.skipped) {
@@ -136,7 +117,7 @@ export function AssetsImportPanel({ categories }: { categories: ImportCategory[]
           const blob = await blobFor.get(f.path)!();
           const bucket = supabase.storage.from("assets");
           if (prepared.thumb) {
-            const thumb = await makeThumb(blob);
+            const thumb = await makePreview(blob, fileName, type);
             if (thumb) await bucket.uploadToSignedUrl(prepared.thumb.path, prepared.thumb.token, thumb, { contentType: "image/jpeg" });
           }
           const { error } = await bucket.uploadToSignedUrl(prepared.upload.path, prepared.upload.token, blob, { contentType: type });
@@ -155,6 +136,8 @@ export function AssetsImportPanel({ categories }: { categories: ImportCategory[]
   }
 
   return (
+    <>
+    <PreviewBackfill />
     <section className="card space-y-5">
       <div>
         <h2 className="font-display text-xl font-extrabold">Import Resources from Onehub</h2>
@@ -360,5 +343,6 @@ export function AssetsImportPanel({ categories }: { categories: ImportCategory[]
         </>
       )}
     </section>
+    </>
   );
 }

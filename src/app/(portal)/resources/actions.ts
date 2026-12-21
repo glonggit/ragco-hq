@@ -3,7 +3,7 @@ import { z } from "zod";
 import { refresh } from "next/cache";
 import { getViewer } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { signedUploadFor } from "@/lib/storage";
+import { signedUploadFor, signedViewUrls } from "@/lib/storage";
 import { ASSETS_BUCKET, MAX_UPLOAD_BYTES } from "@/lib/files";
 import type { PrepareResult } from "@/components/file-upload-form";
 import type { ActionResult } from "@/lib/types";
@@ -50,7 +50,9 @@ export async function prepareAsset(formData: FormData): Promise<PrepareResult> {
 
   try {
     const signed = await signedUploadFor(ASSETS_BUCKET, asset.storage_path);
-    return { ok: true, bucket: ASSETS_BUCKET, path: signed.path, token: signed.token, publishId: asset.id };
+    // A slot for the preview the browser makes of photos and PDFs.
+    const thumb = formData.get("with_thumb") === "true" ? await signedUploadFor(ASSETS_BUCKET, `${asset.storage_path}.thumb.jpg`) : undefined;
+    return { ok: true, bucket: ASSETS_BUCKET, path: signed.path, token: signed.token, publishId: asset.id, thumb };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Could not prepare the upload." };
   }
@@ -174,4 +176,46 @@ export async function prepareAssetImport(formData: FormData): Promise<AssetImpor
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Could not prepare the upload." };
   }
+}
+
+// ---------------------------------------------------------------------------
+// Previews for files uploaded before previews existed (Admin → Import → Resources).
+// The admin's browser makes each preview; nothing heavy runs on the server.
+// ---------------------------------------------------------------------------
+export type PreviewJob = { id: string; title: string; fileName: string; mimeType: string | null; url: string; thumb: { path: string; token: string } };
+
+export async function nextPreviewJobs(skip: string[]): Promise<{ ok: true; jobs: PreviewJob[]; remaining: number } | { ok: false; error: string }> {
+  const viewer = await getViewer();
+  if (viewer?.role !== "group_admin") return { ok: false, error: "Only Ragco admins can do this." };
+  const supabase = await createClient();
+  const ids = z.array(z.string().uuid()).max(2000).parse(skip);
+  let query = supabase
+    .from("assets")
+    .select("id, title, file_name, mime_type, storage_path", { count: "exact" })
+    .eq("status", "ready")
+    .eq("has_thumb", false)
+    .is("deleted_at", null)
+    .or("file_name.ilike.%.pdf,file_name.ilike.%.jpg,file_name.ilike.%.jpeg,file_name.ilike.%.png,file_name.ilike.%.webp")
+    .order("created_at", { ascending: false })
+    .limit(10);
+  if (ids.length) query = query.not("id", "in", `(${ids.join(",")})`);
+  const { data, count, error } = await query;
+  if (error) return { ok: false, error: friendly(error.message) };
+  const rows = (data ?? []) as { id: string; title: string; file_name: string; mime_type: string | null; storage_path: string }[];
+  const views = await signedViewUrls(ASSETS_BUCKET, rows.map((r) => r.storage_path), 900);
+  const jobs: PreviewJob[] = [];
+  for (const r of rows) {
+    const url = views.get(r.storage_path);
+    if (!url) continue;
+    const thumb = await signedUploadFor(ASSETS_BUCKET, `${r.storage_path}.thumb.jpg`, { upsert: true });
+    jobs.push({ id: r.id, title: r.title, fileName: r.file_name, mimeType: r.mime_type, url, thumb });
+  }
+  return { ok: true, jobs, remaining: count ?? rows.length };
+}
+
+export async function finishPreview(id: string): Promise<ActionResult> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("set_asset_thumb", { p_asset_id: z.string().uuid().parse(id) });
+  if (error) return { ok: false, error: friendly(error.message) };
+  return data ? { ok: true } : { ok: false, error: "The preview wasn't saved." };
 }

@@ -7,6 +7,8 @@ const eslintConfig = defineConfig([
   ...nextTs,
   // Override default ignores of eslint-config-next.
   globalIgnores([
+    // Copied from pdfjs-dist at install (scripts/copy-pdf-worker.mjs).
+    "public/pdf.worker.min.mjs",
     // Default ignores of eslint-config-next:
     ".next/**",
     "out/**",

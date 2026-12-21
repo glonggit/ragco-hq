@@ -579,6 +579,19 @@ select t.throws($$insert into public.supplier_customer_names(supplier_id, source
 select t.lives($$insert into public.supplier_customer_names(supplier_id, source_name, is_member) values (t.id('dixon'), 'singer group', false)$$, 'admin marks a non-member account');
 reset role;
 
+-- Previews for existing files (migration 12)
+select t.login('mu2@bluewater.test'); set role authenticated;
+select t.throws($$select public.set_asset_thumb(t.id('img1'))$$, 'members cannot mark previews on others'' files');
+reset role;
+select t.login('geoff@ragco.com'); set role authenticated;
+select t.ok(public.set_asset_thumb(t.id('img1')), 'admin marks a stored preview');
+select t.ok((select has_thumb from public.assets where id = t.id('img1')), 'file shows its preview');
+reset role;
+delete from storage.objects where name like '%.thumb.jpg';
+select t.login('geoff@ragco.com'); set role authenticated;
+select t.ok(not public.set_asset_thumb(t.id('img1')), 'no preview stored: flag cleared');
+reset role;
+
 -- ---------------------------------------------------------------------------
 -- Report
 -- ---------------------------------------------------------------------------

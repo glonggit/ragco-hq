@@ -300,20 +300,20 @@ async function FolderCards({ categories, counts }: { categories: AssetCategory[]
         Catalogs, spec sheets, marketing and brand files, product images and event photos. Choose a folder to see its
         files. Any member can upload and share files here.
       </PageHero>
-      <ul className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-5">
+      <ul className="grid auto-rows-fr grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {categories.map((c) => {
           const cover = coverPath.get(c.id) ? covers.get(coverPath.get(c.id)!) : undefined;
           const n = counts.get(c.id) ?? 0;
           return (
-            <li key={c.id}>
+            <li key={c.id} className="h-full">
               <Link
                 href={assetsHref({ category: c.slug })}
                 className="card flex h-full flex-col overflow-hidden p-0 no-underline hover:ring-2 hover:ring-sky"
               >
-                <span className="block aspect-[16/9] bg-mist">
+                <span className="block aspect-[16/9] shrink-0 bg-mist">
                   {cover ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={cover} alt="" loading="lazy" className="h-full w-full object-cover" />
+                    <img src={cover} alt="" loading="lazy" className="h-full w-full object-cover object-top" />
                   ) : (
                     <span className="flex h-full items-center justify-center bg-gradient-to-br from-navy to-ragco-blue font-display text-4xl font-black text-white/90">
                       {c.name.slice(0, 1)}
@@ -322,7 +322,7 @@ async function FolderCards({ categories, counts }: { categories: AssetCategory[]
                 </span>
                 <span className="flex flex-1 flex-col px-5 py-4">
                   <span className="font-display text-lg font-extrabold text-gray-900">{c.name}</span>
-                  {c.description ? <span className="mt-1 text-sm text-muted">{c.description}</span> : null}
+                  <span className="mt-1 line-clamp-3 min-h-[3.75rem] text-sm text-muted">{c.description ?? ""}</span>
                   <span className="mt-auto pt-3 text-xs font-semibold text-ragco-blue">
                     {n} file{n === 1 ? "" : "s"} →
                   </span>

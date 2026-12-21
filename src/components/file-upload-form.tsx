@@ -4,9 +4,10 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/browser";
 import { cleanFileName, formatBytes, MAX_UPLOAD_BYTES, validateUpload } from "@/lib/files";
 import type { ActionResult } from "@/lib/types";
+import { canPreview, makePreview } from "@/lib/previews";
 
 export type PrepareResult =
-  | { ok: true; bucket: string; path: string; token: string; publishId: string }
+  | { ok: true; bucket: string; path: string; token: string; publishId: string; thumb?: { path: string; token: string } }
   | { ok: false; error: string };
 
 type Props = {
@@ -49,6 +50,7 @@ export function FileUploadForm({ prepare, publish, submitLabel, fileLabel = "Fil
     fields.set("file_name", cleanFileName(file.name));
     fields.set("file_size", String(file.size));
     fields.set("file_type", file.type || "application/octet-stream");
+    if (canPreview(file.name, file.type)) fields.set("with_thumb", "true");
 
     try {
       setStage("preparing");
@@ -57,6 +59,15 @@ export function FileUploadForm({ prepare, publish, submitLabel, fileLabel = "Fil
 
       setStage("uploading");
       const supabase = createClient();
+      if (prepared.thumb) {
+        // A preview (photo or PDF first page); the file uploads either way.
+        const preview = await makePreview(file, file.name, file.type);
+        if (preview) {
+          await supabase.storage
+            .from(prepared.bucket)
+            .uploadToSignedUrl(prepared.thumb.path, prepared.thumb.token, preview, { contentType: "image/jpeg" });
+        }
+      }
       const { error: uploadError } = await supabase.storage
         .from(prepared.bucket)
         .uploadToSignedUrl(prepared.path, prepared.token, file, { contentType: file.type || undefined });
