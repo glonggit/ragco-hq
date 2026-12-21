@@ -277,23 +277,7 @@ function AssetList({
 }
 
 /** The Resources front page: one card per folder, with its description and file count. */
-async function FolderCards({ categories, counts }: { categories: AssetCategory[]; counts: Map<string, number> }) {
-  const supabase = await createClient();
-  // A recent photo from each folder as its cover, where it has one (access rules apply to this read).
-  const { data: withThumbs } = await supabase
-    .from("assets")
-    .select("category_id, storage_path")
-    .eq("has_thumb", true)
-    .eq("status", "ready")
-    .is("deleted_at", null)
-    .order("created_at", { ascending: false })
-    .limit(300);
-  const coverPath = new Map<string, string>();
-  for (const a of (withThumbs ?? []) as { category_id: string; storage_path: string }[]) {
-    if (!coverPath.has(a.category_id)) coverPath.set(a.category_id, `${a.storage_path}.thumb.jpg`);
-  }
-  const covers = await signedViewUrls(ASSETS_BUCKET, [...coverPath.values()]);
-
+function FolderCards({ categories, counts }: { categories: AssetCategory[]; counts: Map<string, number> }) {
   return (
     <>
       <PageHero eyebrow="Ragco HQ" title="Resources" actions={<UploadAssetForm categories={categories} />}>
@@ -302,29 +286,17 @@ async function FolderCards({ categories, counts }: { categories: AssetCategory[]
       </PageHero>
       <ul className="grid auto-rows-fr grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {categories.map((c) => {
-          const cover = coverPath.get(c.id) ? covers.get(coverPath.get(c.id)!) : undefined;
           const n = counts.get(c.id) ?? 0;
           return (
             <li key={c.id} className="h-full">
               <Link
                 href={assetsHref({ category: c.slug })}
-                className="card flex h-full flex-col overflow-hidden p-0 no-underline hover:ring-2 hover:ring-sky"
+                className="card flex h-full min-h-56 flex-col border-t-4 border-ragco-blue no-underline hover:ring-2 hover:ring-sky"
               >
-                {/* Fixed-size preview box: the whole picture shows, and every card's text starts at the same line. */}
-                <span className="relative block h-44 shrink-0 overflow-hidden border-b border-line bg-mist">
-                  {cover ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={cover} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-contain p-3" />
-                  ) : (
-                    <span className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-navy to-ragco-blue font-display text-4xl font-black text-white/90">
-                      {c.name.slice(0, 1)}
-                    </span>
-                  )}
-                </span>
-                <span className="flex flex-1 flex-col px-5 py-4">
-                  <span className="truncate font-display text-lg font-extrabold text-gray-900">{c.name}</span>
-                  <span className="mt-1 line-clamp-3 min-h-[3.75rem] text-sm text-muted">{c.description ?? ""}</span>
-                  <span className="mt-auto pt-3 text-xs font-semibold text-ragco-blue">
+                <span className="font-display text-2xl font-black leading-tight text-gray-900">{c.name}</span>
+                <span className="mt-auto pt-6">
+                  <span className="line-clamp-3 min-h-[3.75rem] text-sm text-muted">{c.description ?? ""}</span>
+                  <span className="mt-3 block text-xs font-semibold text-ragco-blue">
                     {n} file{n === 1 ? "" : "s"} →
                   </span>
                 </span>

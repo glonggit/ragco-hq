@@ -228,3 +228,48 @@ export async function saveSupplierLogo(supplierId: string, path: string | null):
   refresh();
   return { ok: true };
 }
+
+// ---------------------------------------------------------------------------
+// New folder (a supplier or partner program). Ragco admins only; RLS agrees.
+// ---------------------------------------------------------------------------
+const newFolder = z.object({
+  name: z.string().trim().min(2, "Enter the supplier's name.").max(120),
+  kind: z.enum(["supplier", "partner"]),
+});
+
+function folderSlug(name: string) {
+  return name
+    .toLowerCase()
+    .replace(/&/g, " and ")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 80)
+    .replace(/-+$/g, "");
+}
+
+export async function createFolder(
+  _prev: (ActionResult & { slug?: string }) | null,
+  formData: FormData,
+): Promise<ActionResult & { slug?: string }> {
+  const viewer = await getViewer();
+  if (viewer?.role !== "group_admin") return { ok: false, error: "Only Ragco admins can add folders." };
+  const parsed = newFolder.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
+  const { name, kind } = parsed.data;
+  const base = folderSlug(name);
+  if (!base) return { ok: false, error: "Use at least one letter or number in the name." };
+
+  const supabase = await createClient();
+  const { data: same } = await supabase.from("suppliers").select("slug, name").or(`slug.like.${base}%,name.ilike.${name.replace(/[%,()]/g, " ")}`);
+  if ((same ?? []).some((s) => s.name.toLowerCase() === name.toLowerCase())) {
+    return { ok: false, error: `There's already a folder called ${name}.` };
+  }
+  const taken = new Set((same ?? []).map((s) => s.slug));
+  let slug = base;
+  for (let i = 2; taken.has(slug); i++) slug = `${base}-${i}`;
+
+  const { error } = await supabase.from("suppliers").insert({ name, slug, kind });
+  if (error) return { ok: false, error: friendly(error.message) };
+  refresh();
+  return { ok: true, message: `${name} added.`, slug };
+}

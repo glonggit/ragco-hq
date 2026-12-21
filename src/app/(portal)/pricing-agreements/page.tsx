@@ -7,6 +7,7 @@ import { requireViewer } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { formatDate } from "@/lib/files";
 import { logoFor } from "@/lib/logos";
+import { NewFolderButton } from "./new-folder";
 
 export const metadata: Metadata = { title: "Pricing Agreements" };
 
@@ -49,7 +50,7 @@ export default async function PricingAgreementsPage({ searchParams }: PageProps<
 
   return (
     <>
-      <PageHero eyebrow="Ragco HQ" title="Pricing Agreements">
+      <PageHero eyebrow="Ragco HQ" title="Pricing Agreements" actions={viewer.role === "group_admin" ? <NewFolderButton /> : undefined}>
         One folder per supplier. Ragco&apos;s negotiated agreements are posted by the Ragco office; suppliers post their own
         price sheets and product information on their page.
       </PageHero>
