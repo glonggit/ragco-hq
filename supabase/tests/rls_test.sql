@@ -549,6 +549,10 @@ select t.login('rep@dixon.test'); set role authenticated;
 select t.ok((select count(*) from public.purchases) = 0, 'suppliers see no purchases');
 select t.ok((select count(*) from public.rebate_group_totals('2026-01-01', '2026-12-31')) = 0, 'suppliers see no group totals');
 select t.ok((select count(*) from public.supplier_customer_names) = 0, 'suppliers see no name matches');
+select t.throws($$insert into public.supplier_report_layouts(supplier_id, layout) values (t.id('dixon'), '{"parts":[]}')$$, 'suppliers cannot save report layouts');
+reset role;
+select t.login('ca@acadiana.test'); set role authenticated;
+select t.ok((select count(*) from public.supplier_report_layouts) = 0, 'members see no report layouts');
 reset role;
 select t.login('mu@acadiana.test'); set role authenticated;
 select t.ok((select count(*) from public.purchases) = 0, 'removed users see no purchases');
@@ -577,6 +581,8 @@ select t.ok((select sum(amount) from public.effective_purchases) = 4000, 'the ol
 select t.lives($$insert into public.supplier_customer_names(supplier_id, source_name, company_id) values (t.id('dixon'), '1570-bluewater rubber & gasket', t.id('bluewater'))$$, 'admin remembers a name match');
 select t.throws($$insert into public.supplier_customer_names(supplier_id, source_name, is_member) values (t.id('dixon'), 'x', true)$$, 'a member match needs a company');
 select t.lives($$insert into public.supplier_customer_names(supplier_id, source_name, is_member) values (t.id('dixon'), 'singer group', false)$$, 'admin marks a non-member account');
+select t.lives($$insert into public.supplier_report_layouts(supplier_id, layout) values (t.id('dixon'), '{"parts":[]}')$$, 'admin saves a report layout');
+select t.throws($$insert into public.supplier_report_layouts(supplier_id, layout) values (t.id('proco'), '[]')$$, 'a layout must be an object');
 reset role;
 
 -- Previews for existing files (migration 12)

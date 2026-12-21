@@ -19,6 +19,7 @@ export function navFor(viewer: Pick<Viewer, "role" | "canSeeAgreements" | "suppl
         { href: "/pricing-agreements", label: "Pricing Agreements" },
         { href: "/resources", label: "Resources" },
         { href: "/webinars", label: "Webinars" },
+        { href: "/rebates", label: "Rebates" },
         { href: "/admin", label: "Admin" },
       ];
     case "company_admin":

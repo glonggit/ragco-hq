@@ -110,6 +110,15 @@ create table public.supplier_customer_names (
   check (not is_member or company_id is not null)
 );
 
+-- How to read each supplier's report (sheets, columns, months), saved after
+-- the first one so the next report from them reads the same way.
+create table public.supplier_report_layouts (
+  supplier_id uuid primary key references public.suppliers(id) on delete cascade,
+  layout jsonb not null check (jsonb_typeof(layout) = 'object' and pg_column_size(layout) < 100000),
+  updated_at timestamptz not null default now(),
+  updated_by uuid default auth.uid() references auth.users(id) on delete set null
+);
+
 -- A purchase always belongs to its report's supplier.
 create or replace function public.purchases_guard() returns trigger
 language plpgsql set search_path = '' as $$
@@ -193,6 +202,7 @@ alter table public.rebate_tiers enable row level security;
 alter table public.supplier_reports enable row level security;
 alter table public.purchases enable row level security;
 alter table public.supplier_customer_names enable row level security;
+alter table public.supplier_report_layouts enable row level security;
 
 create policy rebate_programs_read on public.rebate_programs for select to authenticated
   using (coalesce(public.is_group_admin(), false)
@@ -231,16 +241,24 @@ create policy purchases_admin_delete on public.purchases for delete to authentic
 
 create policy supplier_customer_names_admin on public.supplier_customer_names for all to authenticated
   using (coalesce(public.is_group_admin(), false)) with check (coalesce(public.is_group_admin(), false));
+create policy supplier_report_layouts_admin on public.supplier_report_layouts for all to authenticated
+  using (coalesce(public.is_group_admin(), false)) with check (coalesce(public.is_group_admin(), false));
 
 grant select, insert, update, delete on public.rebate_programs, public.rebate_tiers, public.supplier_reports,
-  public.purchases, public.supplier_customer_names to authenticated;
+  public.purchases, public.supplier_customer_names, public.supplier_report_layouts to authenticated;
 grant select on public.effective_purchases to authenticated;
 grant all on public.rebate_programs, public.rebate_tiers, public.supplier_reports,
-  public.purchases, public.supplier_customer_names to service_role;
+  public.purchases, public.supplier_customer_names, public.supplier_report_layouts to service_role;
 revoke all on public.rebate_programs, public.rebate_tiers, public.supplier_reports,
-  public.purchases, public.supplier_customer_names, public.effective_purchases from anon;
+  public.purchases, public.supplier_customer_names, public.supplier_report_layouts, public.effective_purchases from anon;
 
 revoke all on function public.rebate_group_totals(date, date), public.publish_supplier_report(uuid, boolean),
   public.purchase_counts(uuid, date, date) from public, anon;
 grant execute on function public.rebate_group_totals(date, date), public.publish_supplier_report(uuid, boolean),
   public.purchase_counts(uuid, date, date) to authenticated;
+
+-- The report files themselves (private; reached through short-lived links
+-- made only for Ragco admins).
+insert into storage.buckets (id, name, public)
+values ('reports', 'reports', false)
+on conflict (id) do nothing;

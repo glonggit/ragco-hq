@@ -8,7 +8,7 @@ const base = { id: "u1", companyId: "c1", supplierId: null, supplierSlug: null, 
 
 describe("navFor", () => {
   it("gives group admins the admin area", () => {
-    expect(navFor({ ...base, role: "group_admin" }).map((n) => n.href)).toEqual(["/", "/pricing-agreements", "/resources", "/webinars", "/admin"]);
+    expect(navFor({ ...base, role: "group_admin" }).map((n) => n.href)).toEqual(["/", "/pricing-agreements", "/resources", "/webinars", "/rebates", "/admin"]);
   });
   it("gives company admins My Team", () => {
     expect(navFor({ ...base, role: "company_admin" }).map((n) => n.href)).toContain("/team");
