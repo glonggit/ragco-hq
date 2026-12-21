@@ -1,6 +1,7 @@
 "use server";
 import { z } from "zod";
 import { refresh } from "next/cache";
+import { redirect } from "next/navigation";
 import { getViewer } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { signedUploadFor } from "@/lib/storage";
@@ -248,9 +249,9 @@ function folderSlug(name: string) {
 }
 
 export async function createFolder(
-  _prev: (ActionResult & { slug?: string }) | null,
+  _prev: ActionResult | null,
   formData: FormData,
-): Promise<ActionResult & { slug?: string }> {
+): Promise<ActionResult> {
   const viewer = await getViewer();
   if (viewer?.role !== "group_admin") return { ok: false, error: "Only Ragco admins can add folders." };
   const parsed = newFolder.safeParse(Object.fromEntries(formData));
@@ -270,6 +271,7 @@ export async function createFolder(
 
   const { error } = await supabase.from("suppliers").insert({ name, slug, kind });
   if (error) return { ok: false, error: friendly(error.message) };
-  refresh();
-  return { ok: true, message: `${name} added.`, slug };
+  // Go straight to the new folder. Done here, once, so nothing on the list page
+  // remembers it (pages keep their state when you navigate back).
+  redirect(`/pricing-agreements/${slug}`);
 }

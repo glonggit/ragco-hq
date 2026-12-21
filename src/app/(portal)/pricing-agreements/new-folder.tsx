@@ -1,6 +1,5 @@
 "use client";
-import { useActionState, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useActionState, useState } from "react";
 import { FormMessage } from "@/components/brand";
 import { createFolder } from "./actions";
 
@@ -8,11 +7,6 @@ import { createFolder } from "./actions";
 export function NewFolderButton() {
   const [open, setOpen] = useState(false);
   const [state, action, pending] = useActionState(createFolder, null);
-  const router = useRouter();
-
-  useEffect(() => {
-    if (state?.ok && state.slug) router.push(`/pricing-agreements/${state.slug}`);
-  }, [state, router]);
 
   if (!open) {
     return (
