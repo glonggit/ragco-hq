@@ -293,7 +293,7 @@ export function guessSubRows(grid: Grid, part: Part): string[] {
     const n = text(r[part.nameCol]);
     if (n && !TOTAL_NAME.test(n)) counts.set(n, (counts.get(n) ?? 0) + 1);
   }
-  const repeated = new Set([...counts].filter(([, c]) => c >= 3).map(([n]) => n));
+  const repeated = new Set([...counts].filter(([, c]) => c >= 2).map(([n]) => n));
   if (repeated.size === 0 || repeated.size > 12) return [];
   const cols = Object.entries(part.columns)
     .filter(([, u]) => u !== "skip" && u !== "rebate")
@@ -364,6 +364,7 @@ export function fitLayout(saved: Layout | null, grids: Grid[], ctx: ReportContex
     const first =
       named.find((g) => /ytd|summary|total|customer|member|sales/i.test(g.name) && readsCustomers(g)) ??
       named.find(readsCustomers) ??
+      named.find((g) => g.rows.length > 1) ??
       grids.find(readsCustomers) ??
       grids.find((g) => g.rows.length > 1) ??
       grids[0];
