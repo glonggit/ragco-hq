@@ -5,6 +5,7 @@ import { PageHero } from "@/components/page-hero";
 import { requireViewer } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { formatDate } from "@/lib/files";
+import { fetchAll } from "@/lib/fetch-all";
 import { formatMoney, formatMonths } from "@/lib/rebate-format";
 import { ReportControls } from "./report-controls";
 
@@ -32,12 +33,14 @@ export default async function ReportPage({ params }: PageProps<"/rebates/reports
     .eq("id", id)
     .maybeSingle();
   if (!report || report.deleted_at) notFound();
-  const { data } = await supabase
-    .from("purchases")
-    .select("company_id, product_line, period_start, period_end, amount, reported_rebate, source_name, companies(name)")
-    .eq("report_id", id)
-    .limit(20000);
-  const purchases = (data ?? []) as unknown as Purchase[];
+  const purchases = (await fetchAll((from, to) =>
+    supabase
+      .from("purchases")
+      .select("id, company_id, product_line, period_start, period_end, amount, reported_rebate, source_name, companies(name)")
+      .eq("report_id", id)
+      .order("id")
+      .range(from, to),
+  )) as unknown as Purchase[];
   const supplier = report.suppliers as unknown as { id: string; name: string } | null;
 
   const year = report.covers_end.slice(0, 4);

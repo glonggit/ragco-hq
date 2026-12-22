@@ -4,6 +4,7 @@ import { PageHero } from "@/components/page-hero";
 import { requireViewer } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { formatDate } from "@/lib/files";
+import { fetchAll } from "@/lib/fetch-all";
 import { formatMoney, formatMonths } from "@/lib/rebate-format";
 
 export const metadata: Metadata = { title: "Rebates" };
@@ -22,7 +23,7 @@ type ReportRow = {
 export default async function RebatesPage() {
   await requireViewer(["group_admin"]);
   const supabase = await createClient();
-  const [{ data: reports }, { data: suppliers }, { data: totals }] = await Promise.all([
+  const [{ data: reports }, { data: suppliers }, totals] = await Promise.all([
     supabase
       .from("supplier_reports")
       .select("id, title, covers_start, covers_end, status, created_at, published_at, suppliers(id, name)")
@@ -30,13 +31,20 @@ export default async function RebatesPage() {
       .order("created_at", { ascending: false })
       .limit(500),
     supabase.from("suppliers").select("id, name").order("name"),
-    supabase.from("purchases").select("report_id, amount, period_start, supplier_reports!inner(covers_end, deleted_at)").is("supplier_reports.deleted_at", null).limit(50000),
+    fetchAll((from, to) =>
+      supabase
+        .from("purchases")
+        .select("id, report_id, amount, period_start, supplier_reports!inner(covers_end, deleted_at)")
+        .is("supplier_reports.deleted_at", null)
+        .order("id")
+        .range(from, to),
+    ),
   ]);
   const rows = (reports ?? []) as unknown as ReportRow[];
 
   // This year's purchases in each report (prior-year columns aside).
   const totalByReport = new Map<string, number>();
-  for (const p of (totals ?? []) as unknown as { report_id: string; amount: number; period_start: string; supplier_reports: { covers_end: string } }[]) {
+  for (const p of totals as unknown as { report_id: string; amount: number; period_start: string; supplier_reports: { covers_end: string } }[]) {
     if (p.period_start.slice(0, 4) !== p.supplier_reports.covers_end.slice(0, 4)) continue;
     totalByReport.set(p.report_id, (totalByReport.get(p.report_id) ?? 0) + Number(p.amount));
   }

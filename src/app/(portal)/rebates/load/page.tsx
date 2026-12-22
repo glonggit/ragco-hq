@@ -3,6 +3,7 @@ import Link from "next/link";
 import { PageHero } from "@/components/page-hero";
 import { requireViewer } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
+import { fetchAll } from "@/lib/fetch-all";
 import { lastQuarterEnd, type Layout } from "@/lib/report-reader";
 import { ReportLoader, type LoaderCompany } from "./report-loader";
 import { EXITED } from "./choices";
@@ -13,11 +14,18 @@ export default async function LoadReportPage({ searchParams }: PageProps<"/rebat
   await requireViewer(["group_admin"]);
   const params = await searchParams;
   const supabase = await createClient();
-  const [{ data: suppliers }, { data: companies }, { data: layouts }, { data: names }] = await Promise.all([
+  const [{ data: suppliers }, { data: companies }, { data: layouts }, names] = await Promise.all([
     supabase.from("suppliers").select("id, name").order("name"),
     supabase.from("companies").select("id, name, locations(name)").order("name"),
     supabase.from("supplier_report_layouts").select("supplier_id, layout"),
-    supabase.from("supplier_customer_names").select("supplier_id, source_name, company_id, is_member, exited").limit(20000),
+    fetchAll((from, to) =>
+      supabase
+        .from("supplier_customer_names")
+        .select("supplier_id, source_name, company_id, is_member, exited")
+        .order("supplier_id")
+        .order("source_name")
+        .range(from, to),
+    ),
   ]);
 
   const loaderCompanies: LoaderCompany[] = ((companies ?? []) as unknown as { id: string; name: string; locations: { name: string }[] }[]).map((c) => ({
@@ -28,7 +36,7 @@ export default async function LoadReportPage({ searchParams }: PageProps<"/rebat
   const savedLayouts: Record<string, Layout> = {};
   for (const l of layouts ?? []) savedLayouts[l.supplier_id] = l.layout as Layout;
   const remembered: Record<string, Record<string, string | null>> = {};
-  for (const n of names ?? []) {
+  for (const n of names) {
     (remembered[n.supplier_id] ??= {})[n.source_name] = n.exited ? EXITED : n.is_member ? n.company_id : null;
   }
 
