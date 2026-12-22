@@ -51,6 +51,8 @@ const line = z.object({
 const nameChoice = z.object({
   sourceName: z.string().trim().min(1).max(300),
   companyId: z.string().uuid().nullable(),
+  // A former member: counts toward group totals, belongs to no current member.
+  exited: z.boolean().default(false),
 });
 const report = z.object({
   supplierId: z.string().uuid(),
@@ -78,7 +80,7 @@ export async function saveReport(input: SaveReportInput): Promise<{ ok: true; id
   if (r.coversEnd < r.coversStart) return { ok: false, error: "The report's last month is before its first." };
   if (r.filePath && !r.filePath.startsWith(`${r.supplierId}/`)) return { ok: false, error: "That file doesn't belong to this supplier." };
 
-  const choice = new Map(r.names.map((n) => [n.sourceName, n.companyId]));
+  const choice = new Map(r.names.map((n) => [n.sourceName, n]));
   const unmatched = [...new Set(r.lines.map((l) => l.sourceName))].filter((n) => !choice.has(n));
   if (unmatched.length) return { ok: false, error: `Choose a member (or "Not a member") for ${unmatched.length} name${unmatched.length === 1 ? "" : "s"}.` };
 
@@ -98,12 +100,12 @@ export async function saveReport(input: SaveReportInput): Promise<{ ok: true; id
   if (error || !created) return { ok: false, error: friendly(error?.message) };
 
   const rows = r.lines.flatMap((l) => {
-    const companyId = choice.get(l.sourceName);
-    if (!companyId) return [];
+    const c = choice.get(l.sourceName);
+    if (!c || (!c.companyId && !c.exited)) return [];
     return [
       {
         report_id: created.id,
-        company_id: companyId,
+        company_id: c.exited ? null : c.companyId,
         product_line: l.productLine,
         period_start: l.periodStart,
         period_end: l.periodEnd,
@@ -125,8 +127,9 @@ export async function saveReport(input: SaveReportInput): Promise<{ ok: true; id
   const remembered = r.names.map((n) => ({
     supplier_id: r.supplierId,
     source_name: n.sourceName,
-    company_id: n.companyId,
-    is_member: n.companyId !== null,
+    company_id: n.exited ? null : n.companyId,
+    is_member: !n.exited && n.companyId !== null,
+    exited: n.exited,
     updated_at: now,
   }));
   for (let i = 0; i < remembered.length; i += 500) {

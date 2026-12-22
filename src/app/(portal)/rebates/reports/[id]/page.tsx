@@ -11,7 +11,7 @@ import { ReportControls } from "./report-controls";
 export const metadata: Metadata = { title: "Supplier report" };
 
 type Purchase = {
-  company_id: string;
+  company_id: string | null;
   product_line: string | null;
   period_start: string;
   period_end: string;
@@ -41,12 +41,15 @@ export default async function ReportPage({ params }: PageProps<"/rebates/reports
   const supplier = report.suppliers as unknown as { id: string; name: string } | null;
 
   const year = report.covers_end.slice(0, 4);
-  const byCompany = new Map<string, { name: string; thisYear: number; lastYear: number; rebate: number; lines: Set<string>; names: Set<string> }>();
+  const byCompany = new Map<string, { name: string; exited: boolean; thisYear: number; lastYear: number; rebate: number; lines: Set<string>; names: Set<string> }>();
   const months = new Map<string, number>();
   let hasRebate = false;
   let hasLastYear = false;
   for (const p of purchases) {
-    const row = byCompany.get(p.company_id) ?? { name: p.companies?.name ?? "—", thisYear: 0, lastYear: 0, rebate: 0, lines: new Set(), names: new Set() };
+    // Former members are listed by the name the report uses.
+    const key = p.company_id ?? `exited:${p.source_name ?? ""}`;
+    const label = p.company_id ? (p.companies?.name ?? "—") : `EXITED: ${p.source_name ?? "former member"}`;
+    const row = byCompany.get(key) ?? { name: label, exited: !p.company_id, thisYear: 0, lastYear: 0, rebate: 0, lines: new Set(), names: new Set() };
     const amount = Number(p.amount);
     if (p.period_start.startsWith(year)) {
       row.thisYear += amount;
@@ -62,9 +65,10 @@ export default async function ReportPage({ params }: PageProps<"/rebates/reports
     }
     if (p.product_line) row.lines.add(p.product_line);
     if (p.source_name) row.names.add(p.source_name);
-    byCompany.set(p.company_id, row);
+    byCompany.set(key, row);
   }
-  const rows = [...byCompany.values()].sort((a, b) => b.thisYear - a.thisYear);
+  const rows = [...byCompany.values()].sort((a, b) => Number(a.exited) - Number(b.exited) || b.thisYear - a.thisYear);
+  const current = rows.filter((r) => !r.exited);
   const total = rows.reduce((s, r) => s + r.thisYear, 0);
   const lastTotal = rows.reduce((s, r) => s + r.lastYear, 0);
   const periods = [...months.entries()].sort(([a], [b]) => a.localeCompare(b));
@@ -89,12 +93,13 @@ export default async function ReportPage({ params }: PageProps<"/rebates/reports
 
       <section className="grid gap-3 sm:grid-cols-3">
         <div className="card">
-          <div className="text-xs font-semibold uppercase tracking-wide text-muted">Members&apos; {year} purchases</div>
+          <div className="text-xs font-semibold uppercase tracking-wide text-muted">Group {year} purchases</div>
           <div className="mt-1 font-display text-3xl font-black tabular-nums">{formatMoney(total)}</div>
         </div>
         <div className="card">
           <div className="text-xs font-semibold uppercase tracking-wide text-muted">Members</div>
-          <div className="mt-1 font-display text-3xl font-black tabular-nums">{rows.length}</div>
+          <div className="mt-1 font-display text-3xl font-black tabular-nums">{current.length}</div>
+          {rows.length > current.length && <div className="text-xs text-muted">+ {rows.length - current.length} former</div>}
         </div>
         <div className="card">
           <div className="text-xs font-semibold uppercase tracking-wide text-muted">{hasLastYear ? `Last year (same report)` : "By period"}</div>
@@ -116,7 +121,7 @@ export default async function ReportPage({ params }: PageProps<"/rebates/reports
       <section className="card p-0">
         <div className="px-6 pb-4 pt-5">
           <h2 className="font-display text-xl font-extrabold">Purchases by member</h2>
-          <p className="mt-1 text-sm text-muted">Each member sees only their own row, after you publish.</p>
+          <p className="mt-1 text-sm text-muted">Each member sees only their own row, after you publish. Former members count toward the group total and appear to no one.</p>
         </div>
         <table className="w-full text-left">
           <thead className="table-head">
@@ -130,7 +135,7 @@ export default async function ReportPage({ params }: PageProps<"/rebates/reports
           </thead>
           <tbody className="table-body">
             {rows.map((r) => (
-              <tr key={r.name}>
+              <tr key={r.name} className={r.exited ? "text-muted" : ""}>
                 <td className="px-6 py-2 font-semibold">
                   {r.name}
                   {r.lines.size > 0 && <div className="text-xs font-normal text-muted">{[...r.lines].join(", ")}</div>}

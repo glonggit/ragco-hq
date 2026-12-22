@@ -5,6 +5,7 @@ import { requireViewer } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { lastQuarterEnd, type Layout } from "@/lib/report-reader";
 import { ReportLoader, type LoaderCompany } from "./report-loader";
+import { EXITED } from "./choices";
 
 export const metadata: Metadata = { title: "Load a supplier report" };
 
@@ -16,7 +17,7 @@ export default async function LoadReportPage({ searchParams }: PageProps<"/rebat
     supabase.from("suppliers").select("id, name").order("name"),
     supabase.from("companies").select("id, name, locations(name)").order("name"),
     supabase.from("supplier_report_layouts").select("supplier_id, layout"),
-    supabase.from("supplier_customer_names").select("supplier_id, source_name, company_id, is_member").limit(20000),
+    supabase.from("supplier_customer_names").select("supplier_id, source_name, company_id, is_member, exited").limit(20000),
   ]);
 
   const loaderCompanies: LoaderCompany[] = ((companies ?? []) as unknown as { id: string; name: string; locations: { name: string }[] }[]).map((c) => ({
@@ -28,7 +29,7 @@ export default async function LoadReportPage({ searchParams }: PageProps<"/rebat
   for (const l of layouts ?? []) savedLayouts[l.supplier_id] = l.layout as Layout;
   const remembered: Record<string, Record<string, string | null>> = {};
   for (const n of names ?? []) {
-    (remembered[n.supplier_id] ??= {})[n.source_name] = n.is_member ? n.company_id : null;
+    (remembered[n.supplier_id] ??= {})[n.source_name] = n.exited ? EXITED : n.is_member ? n.company_id : null;
   }
 
   return (

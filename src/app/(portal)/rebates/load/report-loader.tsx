@@ -24,6 +24,7 @@ import { readReportFile, REPORT_FILE_TYPES } from "@/lib/report-files";
 import { makeMatcher } from "@/lib/name-match";
 import { formatMoney, formatMonths, MONTH_NAMES } from "@/lib/rebate-format";
 import { prepareReportFile, saveReport } from "../actions";
+import { EXITED, NOT_MEMBER } from "./choices";
 
 export type LoaderCompany = { id: string; name: string; aliases: string[] };
 
@@ -37,7 +38,6 @@ type Props = {
   defaultPeriod: ReportContext;
 };
 
-const NOT_MEMBER = "not-member";
 type Choice = { value: string; how: "remembered" | "suggested" | "chosen" | "" };
 
 export function ReportLoader({ suppliers, companies, savedLayouts, remembered, initialSupplierId, defaultPeriod }: Props) {
@@ -106,7 +106,9 @@ export function ReportLoader({ suppliers, companies, savedLayouts, remembered, i
   }, [names, choices, remembered, supplierId, suggest]);
   const open = names.filter(([n]) => !resolved[n]?.value).length;
 
-  const memberTotal = names.reduce((sum, [n, t]) => (resolved[n]?.value && resolved[n].value !== NOT_MEMBER ? sum + t.thisYear : sum), 0);
+  const counted = (n: string) => !!resolved[n]?.value && resolved[n].value !== NOT_MEMBER;
+  const memberTotal = names.reduce((sum, [n, t]) => (counted(n) && resolved[n].value !== EXITED ? sum + t.thisYear : sum), 0);
+  const exitedTotal = names.reduce((sum, [n, t]) => (resolved[n]?.value === EXITED ? sum + t.thisYear : sum), 0);
   const allTotal = names.reduce((sum, [, t]) => sum + t.thisYear, 0);
   const defaultTitle = supplier && range ? `${supplier.name} purchases, ${formatMonths(`${ctx.year}-01-01`, range.end)}` : "";
 
@@ -147,7 +149,10 @@ export function ReportLoader({ suppliers, companies, savedLayouts, remembered, i
           filePath: prepared.path,
           layout: layout as unknown as { parts: Record<string, unknown>[] },
           lines: result.lines,
-          names: names.map(([n]) => ({ sourceName: n, companyId: resolved[n].value === NOT_MEMBER ? null : resolved[n].value })),
+          names: names.map(([n]) => {
+            const v = resolved[n].value;
+            return { sourceName: n, companyId: v === NOT_MEMBER || v === EXITED ? null : v, exited: v === EXITED };
+          }),
         });
         if (!saved.ok) throw new Error(saved.error);
         router.push(`/rebates/reports/${saved.id}`);
@@ -326,6 +331,7 @@ export function ReportLoader({ suppliers, companies, savedLayouts, remembered, i
                               onChange={(e) => setChoices((x) => ({ ...x, [n]: { value: e.target.value, how: "chosen" } }))}
                             >
                               <option value="">Choose…</option>
+                              <option value={EXITED}>EXITED: former member (counts toward group total)</option>
                               <option value={NOT_MEMBER}>Not a member (leave out)</option>
                               {companies.map((co) => (
                                 <option key={co.id} value={co.id}>
@@ -349,7 +355,8 @@ export function ReportLoader({ suppliers, companies, savedLayouts, remembered, i
             <h2 className="font-display text-xl font-extrabold">4. Save as a draft</h2>
             <p className="text-sm text-muted">
               Members&apos; {ctx.year} purchases: <strong className="text-gray-900">{formatMoney(memberTotal)}</strong>
-              {allTotal - memberTotal > 0.5 && <> ({formatMoney(allTotal - memberTotal)} from non-members or names still to match)</>}. Nothing is visible to members until you publish.
+              {exitedTotal > 0.5 && <>, plus {formatMoney(exitedTotal)} from former members (counted in the group total)</>}
+              {allTotal - memberTotal - exitedTotal > 0.5 && <> ({formatMoney(allTotal - memberTotal - exitedTotal)} from non-members or names still to match)</>}. Nothing is visible to members until you publish.
             </p>
             <label className="block max-w-xl">
               <span className="label">Title</span>

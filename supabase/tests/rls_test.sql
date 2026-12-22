@@ -514,8 +514,9 @@ insert into t.ids select 'rep_q2', id from public.supplier_reports where title =
 select t.login('geoff@ragco.com'); set role authenticated;
 select t.lives($$insert into public.purchases(report_id, supplier_id, company_id, period_start, period_end, amount) values
   (t.id('rep_q2'), t.id('proco'), t.id('acadiana'), '2026-01-01', '2026-06-30', 1000),
-  (t.id('rep_q2'), t.id('dixon'), t.id('bluewater'), '2026-01-01', '2026-06-30', 3000)$$, 'admin loads purchases');
-select t.ok((select count(*) from public.purchases where supplier_id = t.id('dixon')) = 2, 'purchases always take the report''s supplier');
+  (t.id('rep_q2'), t.id('dixon'), t.id('bluewater'), '2026-01-01', '2026-06-30', 3000),
+  (t.id('rep_q2'), t.id('dixon'), null, '2026-01-01', '2026-06-30', 500)$$, 'admin loads purchases, a former member''s included');
+select t.ok((select count(*) from public.purchases where supplier_id = t.id('dixon')) = 3, 'purchases always take the report''s supplier');
 reset role;
 
 select t.login('ca@acadiana.test'); set role authenticated;
@@ -531,7 +532,7 @@ reset role;
 
 select t.login('ca@acadiana.test'); set role authenticated;
 select t.ok((select count(*) from public.purchases) = 1, 'company admin sees only their company''s purchases');
-select t.ok((select sum(amount) from public.rebate_group_totals('2026-01-01', '2026-12-31')) = 4000, 'and the group total');
+select t.ok((select sum(amount) from public.rebate_group_totals('2026-01-01', '2026-12-31')) = 4500, 'and the group total, a former member''s purchases included');
 select t.ok((select count(*) from public.rebate_programs) = 1, 'members see confirmed programs only');
 select t.ok((select count(*) from public.rebate_tiers) = 1, 'and their tiers');
 select t.ok((select count(*) from public.supplier_reports) = 0, 'members do not see the report list');
@@ -577,10 +578,12 @@ select t.ok((select sum(amount) from public.effective_purchases) = 1500, 'compan
 reset role;
 select t.login('geoff@ragco.com'); set role authenticated;
 select t.lives($$select public.publish_supplier_report(t.id('rep_q3'), false)$$, 'admin unpublishes a report');
-select t.ok((select sum(amount) from public.effective_purchases) = 4000, 'the older report counts again');
+select t.ok((select sum(amount) from public.effective_purchases) = 4500, 'the older report counts again');
 select t.lives($$insert into public.supplier_customer_names(supplier_id, source_name, company_id) values (t.id('dixon'), '1570-bluewater rubber & gasket', t.id('bluewater'))$$, 'admin remembers a name match');
 select t.throws($$insert into public.supplier_customer_names(supplier_id, source_name, is_member) values (t.id('dixon'), 'x', true)$$, 'a member match needs a company');
 select t.lives($$insert into public.supplier_customer_names(supplier_id, source_name, is_member) values (t.id('dixon'), 'singer group', false)$$, 'admin marks a non-member account');
+select t.lives($$insert into public.supplier_customer_names(supplier_id, source_name, is_member, exited) values (t.id('dixon'), 'old member co', false, true)$$, 'admin marks a former member');
+select t.throws($$insert into public.supplier_customer_names(supplier_id, source_name, company_id, is_member, exited) values (t.id('dixon'), 'odd', t.id('acadiana'), true, true)$$, 'a former member is not also a current member');
 select t.lives($$insert into public.supplier_report_layouts(supplier_id, layout) values (t.id('dixon'), '{"parts":[]}')$$, 'admin saves a report layout');
 select t.throws($$insert into public.supplier_report_layouts(supplier_id, layout) values (t.id('proco'), '[]')$$, 'a layout must be an object');
 reset role;
