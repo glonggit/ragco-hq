@@ -128,11 +128,19 @@ describe("readReport", () => {
         ["FLAT", 5, null],
       ],
     };
-    const layout = fitLayout(null, [g], ctx);
-    layout.parts[0].subRows = ["FLAT", "IND"];
-    const r = readReport([g], layout, ctx);
+    const g2: Grid = { ...g, rows: [...g.rows, ["Big River", 7, 1], ["FLAT", 7, 1], ["Capital", 2, 0], ["IND", 2, 0]] };
+    const layout = fitLayout(null, [g2], ctx);
+    expect(layout.parts[0].subRows?.sort()).toEqual(["FLAT", "IND"]);
+    const r = readReport([g2], layout, ctx);
     expect(totalsByName(r.lines, ctx).get("Acadiana Rubber")?.thisYear).toBe(40);
     expect(new Set(r.lines.map((l) => l.productLine))).toEqual(new Set(["FLAT", "IND"]));
+  });
+
+  it("starts from the chosen supplier's sheet in a shared file", () => {
+    const a: Grid = { name: "Texcel YTD", rows: monthly.rows };
+    const b: Grid = { name: "SHF YTD", rows: monthly.rows };
+    expect(fitLayout(null, [a, b], ctx, "SHF").parts[0].sheet).toBe("SHF YTD");
+    expect(fitLayout(null, [a, b], ctx, "Texcel").parts[0].sheet).toBe("Texcel YTD");
   });
 
   it("keeps a saved layout's choices and guesses new columns", () => {

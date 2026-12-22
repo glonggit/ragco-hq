@@ -275,7 +275,47 @@ export function guessPart(grid: Grid, ctx: ReportContext): Part {
   const next = nameCol + 1;
   const totals = grid.rows.slice(headerRow).filter((r) => /^total$/i.test(text(r[next]))).length;
   if (totals >= 3) part.filter = { col: next, text: "total" };
+  const subRows = guessSubRows(grid, part);
+  if (subRows.length) part.subRows = subRows;
   return part;
+}
+
+/**
+ * Rows that split the customer above them by product line (Texcel: a
+ * customer row, then FLAT, HYDRAUL, IND). Found as labels that repeat down the
+ * name column where, for most customers, the rows beneath add up to the
+ * customer's own row.
+ */
+export function guessSubRows(grid: Grid, part: Part): string[] {
+  const rows = grid.rows.slice(part.headerRow);
+  const counts = new Map<string, number>();
+  for (const r of rows) {
+    const n = text(r[part.nameCol]);
+    if (n && !TOTAL_NAME.test(n)) counts.set(n, (counts.get(n) ?? 0) + 1);
+  }
+  const repeated = new Set([...counts].filter(([, c]) => c >= 3).map(([n]) => n));
+  if (repeated.size === 0 || repeated.size > 12) return [];
+  const cols = Object.entries(part.columns)
+    .filter(([, u]) => u !== "skip" && u !== "rebate")
+    .map(([k]) => k);
+  const colIdx = Array.from({ length: columnCount(grid) }, (_, c) => c).filter((c) => cols.includes(columnKey(grid, part.headerRow, c)));
+  if (colIdx.length === 0) return [];
+  const sum = (r: Cell[]) => colIdx.reduce((s, c) => s + (money(r[c]) ?? 0), 0);
+
+  let parents = 0;
+  let matching = 0;
+  for (let i = 0; i < rows.length; i++) {
+    const name = text(rows[i][part.nameCol]);
+    if (!name || repeated.has(name) || TOTAL_NAME.test(name)) continue;
+    let j = i + 1;
+    let children = 0;
+    while (j < rows.length && repeated.has(text(rows[j][part.nameCol]))) children += sum(rows[j++]);
+    if (j === i + 1) continue;
+    parents++;
+    const own = sum(rows[i]);
+    if (Math.abs(own - children) <= Math.max(1, Math.abs(own) * 0.01)) matching++;
+  }
+  return parents >= 3 && matching / parents >= 0.8 ? [...repeated] : [];
 }
 
 /**
@@ -311,13 +351,22 @@ function guessSectioned(grid: Grid, ctx: ReportContext): Part | null {
  * The saved layout fitted to a new file: same sheets (by name), same columns
  * (by heading). Headings it hasn't seen (a new month) are guessed.
  */
-export function fitLayout(saved: Layout | null, grids: Grid[], ctx: ReportContext): Layout {
+export function fitLayout(saved: Layout | null, grids: Grid[], ctx: ReportContext, supplierName?: string): Layout {
   if (!saved || saved.parts.length === 0) {
     // Start from the first sheet that reads a few customers (summary or
     // cover sheets often come first).
     const readsCustomers = (g: Grid) =>
       g.rows.length > 1 && totalsByName(readReport([g], { parts: [guessPart(g, ctx)] }, ctx).lines, ctx).size >= 3;
-    const first = grids.find(readsCustomers) ?? grids.find((g) => g.rows.length > 1) ?? grids[0];
+    // A file with several suppliers' sheets ("Texcel YTD", "SHF YTD"): the
+    // chosen supplier's sheet first.
+    const word = (supplierName ?? "").toLowerCase().split(/[^a-z0-9]+/).find((w) => w.length >= 3) ?? "";
+    const named = word ? grids.filter((g) => g.name.toLowerCase().includes(word)) : [];
+    const first =
+      named.find((g) => /ytd|summary|total|customer|member|sales/i.test(g.name) && readsCustomers(g)) ??
+      named.find(readsCustomers) ??
+      grids.find(readsCustomers) ??
+      grids.find((g) => g.rows.length > 1) ??
+      grids[0];
     if (!first) return { parts: [] };
     // Sheets named alike but for the period ("Q1 '26 Sales", "Q2 '26 Sales") are read together.
     const shape = (n: string) => n.toLowerCase().replace(/[0-9']+|\bq\b/g, "").replace(/\s+/g, " ").trim();
@@ -333,7 +382,7 @@ export function fitLayout(saved: Layout | null, grids: Grid[], ctx: ReportContex
     for (const key of Object.keys(guessed)) columns[key] = key in p.columns ? p.columns[key] : guessed[key];
     parts.push({ ...p, sheet: grid.name, columns });
   }
-  return { parts: parts.length ? parts : fitLayout(null, grids, ctx).parts };
+  return { parts: parts.length ? parts : fitLayout(null, grids, ctx, supplierName).parts };
 }
 
 // ---------------------------------------------------------------------------

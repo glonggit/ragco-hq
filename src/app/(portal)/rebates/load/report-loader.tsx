@@ -63,6 +63,7 @@ export function ReportLoader({ suppliers, companies, savedLayouts, remembered, i
   );
 
   async function load(f: File, sid: string) {
+    const supplierName = suppliers.find((s) => s.id === sid)?.name;
     setError(null);
     setReading(true);
     setGrids(null);
@@ -71,12 +72,12 @@ export function ReportLoader({ suppliers, companies, savedLayouts, remembered, i
       const g = await readReportFile(f, f.name);
       if (!g.some((x) => x.rows.length > 1)) throw new Error("No rows were found in this file.");
       const saved = savedLayouts[sid] ?? null;
-      const first = fitLayout(saved, g, start);
+      const first = fitLayout(saved, g, start, supplierName);
       const through = guessThrough(g, first, start.year);
       const c = through ? { year: start.year, through } : start;
       setCtx(c);
       setGrids(g);
-      setLayout(fitLayout(saved, g, c));
+      setLayout(fitLayout(saved, g, c, supplierName));
     } catch (e) {
       setError(e instanceof Error ? e.message : "This file couldn't be read.");
     } finally {
@@ -408,7 +409,9 @@ function PartEditor({
   };
   const sample = (c: number) => {
     for (const row of grid.rows.slice(part.headerRow, part.headerRow + 60)) {
-      const t = text(row[c]);
+      const v = row[c];
+      if (typeof v === "number") return v.toLocaleString("en-US", { maximumFractionDigits: 2 });
+      const t = text(v);
       if (t) return t.length > 40 ? `${t.slice(0, 40)}…` : t;
     }
     return "";
