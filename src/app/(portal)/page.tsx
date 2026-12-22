@@ -14,7 +14,7 @@ export default async function DashboardPage() {
   if (viewer.role === "supplier_user") redirect(homePathFor(viewer));
   const supabase = await createClient();
 
-  const [docsRes, assetsRes, recentDocsRes, recentAssetsRes, alertsRes, teamRes] = await Promise.all([
+  const [docsRes, assetsRes, recentDocsRes, recentAssetsRes, alertsRes, teamRes, reportsRes] = await Promise.all([
     viewer.canSeeAgreements
       ? supabase.from("documents").select("id", { count: "exact", head: true }).is("deleted_at", null).not("current_version_id", "is", null)
       : Promise.resolve({ count: 0 }),
@@ -41,7 +41,13 @@ export default async function DashboardPage() {
     viewer.role === "company_admin"
       ? supabase.from("profiles").select("id", { count: "exact", head: true }).eq("company_id", viewer.companyId!).eq("status", "active")
       : Promise.resolve({ count: 0 }),
+    viewer.role === "group_admin"
+      ? supabase.from("supplier_reports").select("status, supplier_id").is("deleted_at", null)
+      : Promise.resolve({ data: [] as { status: string; supplier_id: string }[] }),
   ]);
+  const reports = (reportsRes.data ?? []) as { status: string; supplier_id: string }[];
+  const drafts = reports.filter((r) => r.status === "draft").length;
+  const suppliersLoaded = new Set(reports.map((r) => r.supplier_id)).size;
 
   const firstName = (viewer.fullName ?? "").split(" ")[0];
   const tiles = [
@@ -59,6 +65,18 @@ export default async function DashboardPage() {
       value: `${alertsRes.count ?? 0}`,
       note: "not yet reviewed",
       accent: "border-sky",
+    },
+    viewer.role === "group_admin" && {
+      href: "/rebates",
+      label: "Rebates",
+      value: `${suppliersLoaded}`,
+      note:
+        drafts > 0
+          ? `suppliers loaded · ${drafts} draft${drafts === 1 ? "" : "s"} to publish`
+          : suppliersLoaded > 0
+            ? "suppliers loaded · all published"
+            : "suppliers loaded · load the first report",
+      accent: "border-green-600",
     },
     viewer.role === "company_admin" && {
       href: "/team",
