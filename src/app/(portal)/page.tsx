@@ -6,6 +6,7 @@ import { requireViewer } from "@/lib/auth";
 import { homePathFor } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
 import { formatDate } from "@/lib/files";
+import { RebateProjection } from "./rebate-projection";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
@@ -14,11 +15,7 @@ export default async function DashboardPage() {
   if (viewer.role === "supplier_user") redirect(homePathFor(viewer));
   const supabase = await createClient();
 
-  const [docsRes, assetsRes, recentDocsRes, recentAssetsRes, alertsRes, teamRes, reportsRes] = await Promise.all([
-    viewer.canSeeAgreements
-      ? supabase.from("documents").select("id", { count: "exact", head: true }).is("deleted_at", null).not("current_version_id", "is", null)
-      : Promise.resolve({ count: 0 }),
-    supabase.from("assets").select("id", { count: "exact", head: true }).eq("status", "ready").is("deleted_at", null),
+  const [recentDocsRes, recentAssetsRes, alertsRes, teamRes, reportsRes] = await Promise.all([
     viewer.canSeeAgreements
       ? supabase
           .from("documents")
@@ -51,14 +48,6 @@ export default async function DashboardPage() {
 
   const firstName = (viewer.fullName ?? "").split(" ")[0];
   const tiles = [
-    viewer.canSeeAgreements && {
-      href: "/pricing-agreements",
-      label: "Pricing Agreements",
-      value: `${docsRes.count ?? 0}`,
-      note: "documents across supplier folders",
-      accent: "border-ragco-red",
-    },
-    { href: "/resources", label: "Resources", value: `${assetsRes.count ?? 0}`, note: "shared files", accent: "border-ragco-blue" },
     viewer.role === "group_admin" && {
       href: "/admin",
       label: "Supplier changes",
@@ -93,6 +82,7 @@ export default async function DashboardPage() {
         Ragco&apos;s pricing agreements, supplier price sheets and shared member files, in one place.
       </PageHero>
 
+      {tiles.length > 0 && (
       <section aria-label="Summary" className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-4">
         {tiles.map((t) => (
           <Link key={t.href} href={t.href} className={`card border-t-4 ${t.accent} text-gray-900 no-underline hover:shadow-md`}>
@@ -102,6 +92,9 @@ export default async function DashboardPage() {
           </Link>
         ))}
       </section>
+      )}
+
+      {viewer.role === "company_admin" && <RebateProjection />}
 
       <div className="flex flex-wrap items-start gap-6">
         {viewer.canSeeAgreements ? (
