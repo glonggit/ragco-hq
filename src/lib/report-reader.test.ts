@@ -66,6 +66,26 @@ describe("readReport", () => {
     expect(r.lines.find((l) => l.periodStart === "2025-01-01")?.periodEnd).toBe("2025-12-31");
   });
 
+  it("stops at the table's total and ignores figures below it (American Biltrite)", () => {
+    const g: Grid = {
+      name: "2026",
+      rows: [
+        ["AMERICAN BILTRITE"],
+        [],
+        ["RAGCO LOCATION", "MANAGER", "CITY", "ST", "January", "February"],
+        ["ACADIANA RUBBER", "Lee", "Lafayette", "LA", 0, 100],
+        ["BIG RIVER RUBBER", "Mert", "Owensboro", "KY", 50, 25],
+        ["CAPITAL RUBBER", "Brian", "Tallahassee", "FL", 5, 5],
+        ["TOTAL PURCHASES", "", "", "", 55, 130],
+        [],
+        ["IMPORT SALES", "", "", "", 40, 20],
+      ],
+    };
+    const t = totalsByName(readReport([g], fitLayout(null, [g], ctx), ctx).lines, ctx);
+    expect([...t.keys()]).toEqual(["ACADIANA RUBBER", "BIG RIVER RUBBER", "CAPITAL RUBBER"]);
+    expect([...t.values()].reduce((s, v) => s + v.thisYear, 0)).toBe(185);
+  });
+
   it("leaves out months after the report's last month", () => {
     const layout = fitLayout(null, [monthly], ctx);
     const r = readReport([monthly], layout, { year: 2026, through: 1 });

@@ -390,7 +390,7 @@ export function fitLayout(saved: Layout | null, grids: Grid[], ctx: ReportContex
 // Reading
 // ---------------------------------------------------------------------------
 
-const GRAND_TOTAL = /^(grand )?totals?:?$|^report total|^all$|^grand total/i;
+const TABLE_END = /^(grand |report )?totals?\b|^all$/i;
 const TOTAL_NAME = /(^|\b)(grand )?totals?\b|^sum\b|^subtotal|report total|customer total/i;
 
 export type ReadResult = { lines: Line[]; skippedRows: number; problems: string[] };
@@ -430,7 +430,9 @@ export function readReport(grids: Grid[], layout: Layout, ctx: ReportContext): R
       if (part.nameFromHeading && rawName && !hasNumbers) heading = rawName;
       if (!hasNumbers) continue;
       // The table's own total ends it; anything below is a different table.
-      if (!part.nameFromHeading && read > 0 && GRAND_TOTAL.test(rawName)) break;
+      // ("TOTAL PURCHASES", "Grand Total"). Below it come separate figures,
+      // like a group-wide import subtotal, that belong to no member.
+      if (!part.nameFromHeading && !part.filter && read > 0 && TABLE_END.test(rawName)) break;
 
       if (part.filter && part.filter.text) {
         const v = text(row[part.filter.col]).toLowerCase();
