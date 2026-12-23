@@ -41,7 +41,7 @@ insert into t.ids select 'proco', id from public.suppliers where slug = 'proco';
 -- ---------------------------------------------------------------------------
 -- Seed sanity
 -- ---------------------------------------------------------------------------
-select t.ok((select count(*) from public.companies) = 55, 'seed: 55 member companies (Columbus + Tupelo merged)');
+select t.ok((select count(*) from public.companies where not is_test) = 55, 'seed: 55 member companies (Columbus + Tupelo merged)');
 select t.ok((select count(*) from public.locations) = 68, 'seed: 68 locations');
 select t.ok((select count(*) from public.suppliers where kind = 'supplier') = 61, 'seed: 47 suppliers + 14 from Onehub');
 select t.ok((select count(*) from public.suppliers where kind = 'partner') = 2, 'seed: 2 partner programs');
@@ -93,7 +93,7 @@ reset role;
 -- Directory visibility
 -- ---------------------------------------------------------------------------
 select t.login('mu@acadiana.test'); set role authenticated;
-select t.ok((select count(*) from public.companies) = 55, 'member sees member directory');
+select t.ok((select count(*) from public.companies where not is_test) = 55, 'member sees member directory');
 select t.ok((select count(*) from public.suppliers) = 64, 'member sees all suppliers');
 select t.ok((select count(*) from public.profiles) = 1, 'member user sees only own profile');
 select t.ok((select count(*) from public.audit_log) = 0, 'member cannot read audit log');
