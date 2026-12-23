@@ -16,7 +16,7 @@ export default async function LoadReportPage({ searchParams }: PageProps<"/rebat
   const supabase = await createClient();
   const [{ data: suppliers }, { data: companies }, { data: layouts }, names] = await Promise.all([
     supabase.from("suppliers").select("id, name").order("name"),
-    supabase.from("companies").select("id, name, locations(name)").order("name"),
+    supabase.from("companies").select("id, name, locations(name)").eq("is_test", false).order("name"),
     supabase.from("supplier_report_layouts").select("supplier_id, layout"),
     fetchAll((from, to) =>
       supabase
