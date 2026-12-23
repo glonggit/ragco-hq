@@ -32,7 +32,7 @@ export default async function SupplierPage({ params }: PageProps<"/pricing-agree
     return (
       <>
         <PageHero eyebrow="Pricing Agreements" title={supplier.name} />
-        <div className="card text-sm">Your company admin hasn&apos;t turned on pricing agreement access for your account.</div>
+        <div className="card text-sm">Your member admin hasn&apos;t turned on pricing agreement access for your account.</div>
       </>
     );
   }

@@ -23,7 +23,7 @@ export default async function PricingAgreementsPage({ searchParams }: PageProps<
       <>
         <PageHero eyebrow="Ragco HQ" title="Pricing Agreements" />
         <div className="card">
-          <p className="text-sm">Your company admin hasn&apos;t turned on pricing agreement access for your account.</p>
+          <p className="text-sm">Your member admin hasn&apos;t turned on pricing agreement access for your account.</p>
         </div>
       </>
     );

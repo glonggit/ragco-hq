@@ -4,7 +4,7 @@ import type { AppRole, DocArea, Viewer } from "./types";
 
 export const ROLE_LABELS: Record<AppRole, string> = {
   group_admin: "Ragco admin",
-  company_admin: "Company admin",
+  company_admin: "Member admin",
   member_user: "Member user",
   supplier_user: "Supplier user",
 };

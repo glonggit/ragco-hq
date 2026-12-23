@@ -167,7 +167,7 @@ async function Invite() {
     <section className="card max-w-3xl">
       <h2 className="mb-1 font-display text-xl font-extrabold">Invite someone</h2>
       <p className="mb-5 text-sm text-muted">
-        Company admins are named by each member company&apos;s owner. Company admins add their own employees from My Team.
+        Member admins are named by each member company&apos;s owner. Member admins add their own employees from My Team.
         Supplier users see only their own supplier page.
       </p>
       <InviteForm roles={invitableRoles("group_admin")} companies={companies ?? []} suppliers={suppliers ?? []} />
@@ -252,7 +252,7 @@ async function Companies() {
       <div className="px-6 pb-4 pt-5">
         <h2 className="font-display text-xl font-extrabold">Member companies</h2>
         <p className="mt-1 text-sm text-muted">
-          {missing} of {companies?.length ?? 0} companies don&apos;t have a company admin yet.{" "}
+          {missing} of {companies?.length ?? 0} companies don&apos;t have a member admin yet.{" "}
           <Link href="/admin?tab=invite">Invite one</Link>.
         </p>
       </div>
@@ -262,7 +262,7 @@ async function Companies() {
             <tr>
               <th scope="col">Company</th>
               <th scope="col">Locations</th>
-              <th scope="col">Company admins</th>
+              <th scope="col">Member admins</th>
               <th scope="col">Employees</th>
               <th scope="col">Employees see agreements</th>
             </tr>

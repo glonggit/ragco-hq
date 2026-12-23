@@ -58,7 +58,7 @@ export default async function TeamPage() {
               <p className="text-sm text-muted">
                 {company.users_see_agreements
                   ? "Your employees can view and download Ragco's pricing agreements."
-                  : "Only company admins can see Ragco's pricing agreements."}
+                  : "Only member admins can see Ragco's pricing agreements."}
               </p>
               <form action={setAgreementVisibilityAction} className="mt-4">
                 <input type="hidden" name="company_id" value={company.id} />
