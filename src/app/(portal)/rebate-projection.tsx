@@ -24,8 +24,12 @@ const SAMPLE: Row[] = [
   { supplier: "Rawhide Fire Hose", ytd: 9800, projected: 13100, rate: "2%", rebate: 262 },
 ];
 
+/** Projected rebates are shown at 80% of the calculated amount. */
+export const PROJECTION_FACTOR = 0.8;
+const shown = (n: number) => Math.round(n * PROJECTION_FACTOR);
+
 export function RebateProjection() {
-  const total = SAMPLE.reduce((s, r) => s + r.rebate, 0);
+  const total = SAMPLE.reduce((s, r) => s + shown(r.rebate), 0);
   const purchases = SAMPLE.reduce((s, r) => s + r.projected, 0);
   return (
     <section className="card p-0" aria-label="Projected rebates">
@@ -61,13 +65,13 @@ export function RebateProjection() {
               <td className="px-3 py-3 text-right tabular-nums">{formatMoney(r.ytd)}</td>
               <td className="px-3 py-3 text-right tabular-nums">{formatMoney(r.projected)}</td>
               <td className="px-3 py-3 text-sm">{r.rate}</td>
-              <td className="px-6 py-3 text-right font-semibold tabular-nums">{r.rebate ? formatMoney(r.rebate) : <span className="font-normal text-muted">Not yet</span>}</td>
+              <td className="px-6 py-3 text-right font-semibold tabular-nums">{r.rebate ? formatMoney(shown(r.rebate)) : <span className="font-normal text-muted">Not yet</span>}</td>
             </tr>
           ))}
         </tbody>
       </table>
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-6 py-4 text-sm text-muted">
-        <span>Group tiers depend on the whole group&apos;s purchases; your share follows your own purchases. Projections assume the rest of the year continues at the current pace.</span>
+        <span>Group tiers depend on the whole group&apos;s purchases; your share follows your own purchases. Projections assume the rest of the year continues at the current pace, and projected rebates are shown at 80% of the calculated amount.</span>
       </div>
     </section>
   );
